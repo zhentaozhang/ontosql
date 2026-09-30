@@ -1,0 +1,53 @@
+server:
+  port: ${SERVER_PORT:8080}
+  address: ${ONTOIQ_BIND_ADDRESS:127.0.0.1}
+
+spring:
+  config:
+    import: "optional:file:./local.yml"
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:${ONTOIQ_DB_URL:jdbc:mysql://${ONTOIQ_DB_HOST:127.0.0.1}:${ONTOIQ_DB_PORT:3306}/ontoiq?useUnicode=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true}}
+    # 运行账号不允许回退到默认值：本地演示凭据放 local.yml（已 gitignore），生产经环境变量注入。
+    # 运行账号仅需 SELECT 权限（无 FILE、无 DDL），建表迁移用独立高权限账号。
+    username: ${ONTOIQ_DB_USERNAME:}
+    password: ${ONTOIQ_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 5000
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-bigdecimal-as-plain: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  level:
+    com.ontoiq: info
+
+ontoiq:
+  security:
+    users:
+      - username: ${ONTOIQ_ADMIN_USERNAME:admin}
+        password: ${ONTOIQ_ADMIN_PASSWORD:}
+        roles:
+          - ROLE_ADMIN
+  llm:
+    enabled: true
+    base-url: ${ONTOIQ_LLM_BASE_URL:https://api.deepseek.com/v1}
+    # 密钥不入仓库：放在项目根 local.yml（未跟踪）或环境变量 ONTOIQ_LLM_API_KEY
+    api-key: ${ONTOIQ_LLM_API_KEY:}
+    model: ${ONTOIQ_LLM_MODEL:deepseek-flash}
+    timeout-ms: 60000
+    connect-timeout-ms: 5000
+    max-tokens: 4000
+    temperature: 0.0
+    retries: 1
