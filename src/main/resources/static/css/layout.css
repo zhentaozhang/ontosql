@@ -1,0 +1,174 @@
+/* OntoIQ 应用骨架与外壳布局 (Layout) */
+/* ==================== 应用外壳 ==================== */
+
+.app { display: flex; height: 100vh; overflow: hidden; }
+
+.sidebar {
+  width: 220px;
+  background: var(--bg-2);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.sb-logo {
+  height: 56px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.sb-logo-ic {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--accent-gradient);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.sb-logo-text { font-size: 14px; font-weight: 700; }
+.sb-logo-text span {
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.sb-nav { flex: 1; padding: 12px 8px; overflow-y: auto; }
+.sb-nav-group { margin-bottom: 14px; }
+.sb-nav-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-3);
+  padding: 6px 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+
+.sb-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: all 0.15s;
+  margin-bottom: 2px;
+  text-decoration: none;
+}
+
+.sb-nav-item:hover { background: var(--bg-3); color: var(--text); }
+.sb-nav-item.active { background: rgba(139, 92, 246, 0.15); color: var(--text); }
+.sb-nav-item.active .sb-nav-ic { color: var(--accent); }
+.sb-nav-ic { width: 18px; display: inline-flex; justify-content: center; color: var(--text-3); }
+
+.sb-footer {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  font-size: 10px;
+  color: var(--text-4);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sb-footer-name { color: var(--text-3); font-weight: 600; }
+
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+.topbar {
+  height: 56px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 22px;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.topbar-title { font-size: 16px; font-weight: 700; }
+.topbar-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+.tb-btn {
+  padding: 7px 13px;
+  border-radius: 7px;
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  transition: all 0.15s;
+  font-family: inherit;
+}
+
+.tb-btn:hover { background: var(--bg-4); color: var(--text); }
+.tb-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tb-btn.primary:hover { background: var(--accent-deep); border-color: var(--accent-deep); }
+
+.llm-chip {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.llm-chip.down { color: var(--error); border-color: rgba(239, 68, 68, 0.35); }
+.llm-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.llm-dot.ok { background: var(--success); box-shadow: 0 0 6px var(--success); }
+.llm-dot.warn { background: var(--warning); }
+.llm-dot.error { background: var(--error); }
+.llm-model { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.llm-cache { font-size: 10px; color: var(--text-3); }
+.llm-chip-btn {
+  background: none;
+  border: none;
+  color: var(--text-3);
+  cursor: pointer;
+  display: inline-flex;
+  padding: 0;
+}
+.llm-chip-btn:hover { color: var(--text); }
+
+.view { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+
+/* ==================== 页面骨架 ==================== */
+
+.page-root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  min-height: 0;
+}
+
+.page-loading {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+

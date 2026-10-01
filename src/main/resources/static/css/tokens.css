@@ -1,0 +1,59 @@
+/* OntoIQ 设计令牌 (Design Tokens) */
+:root {
+  /* 背景层次 (Surface & Backgrounds) */
+  --bg: #0a0c10;
+  --bg-2: #11141c;
+  --bg-3: #181c28;
+  --bg-4: #222738;
+
+  /* 边框层次 (Borders) */
+  --border: rgba(255, 255, 255, 0.08);
+  --border-2: rgba(255, 255, 255, 0.14);
+  --border-accent: rgba(139, 92, 246, 0.3);
+
+  /* 文字层次 (Typography Colors) */
+  --text: #e8ecf4;
+  --text-2: #9ba3b4;
+  --text-3: #676e80;
+  --text-4: #3a3f50;
+
+  /* 主题色系与渐变 (Accents & Brand) */
+  --accent: #8b5cf6;
+  --accent-deep: #7c3aed;
+  --accent-2: #06b6d4;
+  --accent-gradient: linear-gradient(135deg, #8b5cf6, #06b6d4);
+
+  /* 功能语义色彩 (Functional Status) */
+  --success: #10b981;
+  --warning: #f59e0b;
+  --error: #ef4444;
+  --info: #3b82f6;
+
+  /* 色板与辅助色 (Palette Accents) */
+  --cyan: #22d3ee;
+  --purple: #a855f7;
+  --pink: #ec4899;
+  --orange: #f97316;
+  --green: #22c55e;
+  --purple-text: #c4b5fd;
+
+  /* 字体家族 (Typography Families) */
+  --sans: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "SF Mono", Monaco, Consolas, "Liberation Mono", Menlo, Courier, monospace;
+
+  /* 景深阴影系统 (Elevation & Shadows) */
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.5), 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 1px rgba(255, 255, 255, 0.12);
+  --shadow-glow: 0 0 20px rgba(139, 92, 246, 0.22);
+
+  /* 圆角标准 (Border Radius) */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  /* 过渡标准 (Transitions) */
+  --transition-fast: 0.15s ease;
+  --transition-normal: 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}

@@ -1,0 +1,113 @@
+/* OntoIQ 响应式布局断点适配 (Responsive Breakpoints) */
+
+/* 中大屏收缩适配 (<= 1180px) */
+@media (max-width: 1180px) {
+  .graph-layout {
+    grid-template-columns: 240px 1fr 262px;
+  }
+}
+
+/* 平板 / 笔记本小屏折叠 (<= 1020px) */
+@media (max-width: 1020px) {
+  .view {
+    overflow-y: auto;
+  }
+  .page-root {
+    height: auto;
+    min-height: 100%;
+  }
+
+  /* 问答双栏与轨迹并排折叠为单列上下展示 */
+  .qa-layout,
+  .parser-layout {
+    grid-template-columns: 1fr;
+  }
+  .qa-messages {
+    min-height: 240px;
+    max-height: 46vh;
+  }
+  .parser-body {
+    max-height: 72vh;
+  }
+
+  /* 本体图谱三栏自适应单列 */
+  .graph-layout {
+    grid-template-columns: 1fr;
+  }
+  .graph-canvas {
+    order: -1;
+    height: 480px;
+  }
+  .graph-side {
+    max-height: 340px;
+  }
+
+  /* 效果对比卡片 */
+  .tiles {
+    grid-template-columns: 1fr;
+  }
+  .cost-grid {
+    grid-template-columns: 1fr;
+  }
+  .scenario-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  /* 本体运维页单列自适应 (修复此前未包含在媒体查询中的溢出 BUG) */
+  .ops-body {
+    grid-template-columns: 1fr;
+  }
+  .ops-left {
+    max-height: 340px;
+  }
+}
+
+/* 侧边栏紧凑收起模式 (<= 880px) */
+@media (max-width: 880px) {
+  .sidebar {
+    width: 56px;
+  }
+  .sb-logo {
+    justify-content: center;
+    padding: 0;
+  }
+  .sb-logo-text,
+  .sb-nav-label,
+  .sb-nav-text,
+  .sb-footer {
+    display: none;
+  }
+  .sb-nav-item {
+    justify-content: center;
+    padding: 9px 0;
+  }
+  #btn-export span:last-child {
+    display: none;
+  }
+}
+
+/* 移动端与极窄视口 (<= 640px) */
+@media (max-width: 640px) {
+  .scenario-grid {
+    grid-template-columns: 1fr;
+  }
+  .topbar {
+    padding: 0 12px;
+  }
+  .topbar-title {
+    font-size: 14px;
+  }
+  .ops-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ops-search {
+    max-width: none;
+  }
+  .ops-form {
+    grid-template-columns: 1fr;
+  }
+  .ops-acc-row {
+    gap: 14px;
+  }
+}
