@@ -1,0 +1,58 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: ontoiq-mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+08:00
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: ontoiq
+      MYSQL_USER: demo
+      MYSQL_PASSWORD: demo
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # 挂载 01~04 初始化脚本，MySQL 首次拉起容器时自动按序号执行
+      - ./src/main/resources/db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "demo", "-pdemo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  ontoiq-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ontoiq-app
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      ONTOIQ_BIND_ADDRESS: 0.0.0.0
+      ONTOIQ_DB_HOST: mysql
+      ONTOIQ_DB_PORT: 3306
+      ONTOIQ_DB_USERNAME: demo
+      ONTOIQ_DB_PASSWORD: demo
+      ONTOIQ_ADMIN_USERNAME: ${ONTOIQ_ADMIN_USERNAME:-admin}
+      ONTOIQ_ADMIN_PASSWORD: ${ONTOIQ_ADMIN_PASSWORD:-ontoiq-demo}
+      ONTOIQ_LLM_ENABLED: ${ONTOIQ_LLM_ENABLED:-true}
+      ONTOIQ_LLM_API_KEY: ${ONTOIQ_LLM_API_KEY:-}
+      ONTOIQ_LLM_MODEL: ${ONTOIQ_LLM_MODEL:-deepseek-flash}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/actuator/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 25s
+    restart: unless-stopped
+
+volumes:
+  mysql_data:

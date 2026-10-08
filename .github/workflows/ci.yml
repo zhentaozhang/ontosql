@@ -1,0 +1,103 @@
+name: OntoIQ CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  test-and-build:
+    name: Build, Test & Smoke Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: ontoiq
+          MYSQL_USER: demo
+          MYSQL_PASSWORD: demo
+        ports:
+          - 3306:3306
+        options: >-
+          --character-set-server=utf8mb4
+          --collation-server=utf8mb4_0900_ai_ci
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u demo -pdemo"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Initialize Database Schema and Benchmark Data
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -u demo -pdemo --default-character-set=utf8mb4 ontoiq < src/main/resources/db/01_schema.sql
+          mysql -h 127.0.0.1 -P 3306 -u demo -pdemo --default-character-set=utf8mb4 ontoiq < src/main/resources/db/02_ontology_seed.sql
+          mysql -h 127.0.0.1 -P 3306 -u demo -pdemo --default-character-set=utf8mb4 ontoiq < src/main/resources/db/03_data.sql
+          mysql -h 127.0.0.1 -P 3306 -u demo -pdemo --default-character-set=utf8mb4 ontoiq < src/main/resources/db/04_ontology_ops.sql
+
+      - name: Run Unit Tests (Surefire)
+        run: mvn test
+
+      - name: Run Integration Tests & Benchmark Smoke (Failsafe)
+        env:
+          ONTOIQ_DB_HOST: 127.0.0.1
+          ONTOIQ_DB_PORT: 3306
+          ONTOIQ_DB_USERNAME: demo
+          ONTOIQ_DB_PASSWORD: demo
+          ONTOIQ_ADMIN_USERNAME: admin
+          ONTOIQ_ADMIN_PASSWORD: ontoiq-demo
+          ONTOIQ_LLM_ENABLED: "false"
+        run: mvn verify -DskipUnitTests=true
+
+      - name: Package Executable Fat JAR
+        run: mvn package -DskipTests
+
+      - name: Build and Verify Docker Container
+        run: |
+          docker build -t ontoiq:ci-latest .
+          docker run -d --name ontoiq-smoke-container \
+            --network host \
+            -e ONTOIQ_BIND_ADDRESS=0.0.0.0 \
+            -e ONTOIQ_DB_HOST=127.0.0.1 \
+            -e ONTOIQ_DB_PORT=3306 \
+            -e ONTOIQ_DB_USERNAME=demo \
+            -e ONTOIQ_DB_PASSWORD=demo \
+            -e ONTOIQ_ADMIN_USERNAME=admin \
+            -e ONTOIQ_ADMIN_PASSWORD=ontoiq-demo \
+            -e ONTOIQ_LLM_ENABLED=false \
+            ontoiq:ci-latest
+
+          echo "等待应用就绪探活 (/actuator/health)..."
+          for i in {1..30}; do
+            if curl -sf http://127.0.0.1:8080/actuator/health; then
+              echo -e "\n容器健康检查通过！"
+              docker stop ontoiq-smoke-container
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "容器健康检查超时！打印容器日志："
+          docker logs ontoiq-smoke-container
+          exit 1
+
+      - name: Archive Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
