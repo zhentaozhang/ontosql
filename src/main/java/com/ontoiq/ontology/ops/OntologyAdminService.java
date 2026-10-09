@@ -5,6 +5,7 @@ import com.ontoiq.ontology.OntologyPipeline;
 import com.ontoiq.ontology.OntologyRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -35,6 +36,7 @@ public class OntologyAdminService {
     /** 运维写操作互斥锁：确保变更前基准验证、写入、热重载与变更后验证为原子互斥流程 */
     private final java.util.concurrent.locks.ReentrantLock opsLock = new java.util.concurrent.locks.ReentrantLock();
 
+    @Autowired
     public OntologyAdminService(OntologyWriteService writeService, OntologyRepository repository,
             OntologyPipeline pipeline, BenchmarkRunner benchmarkRunner, CoverageScanner coverageScanner,
             OntologyAdminQueryService queryService) {

@@ -7,6 +7,7 @@ import com.ontoiq.tradnl.TraditionalPipeline;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -41,6 +42,7 @@ public class CompareService {
     private final TraditionalPipeline traditionalPipeline;
     private final ExecutorService executor;
 
+    @Autowired
     public CompareService(OntologyPipeline ontologyPipeline, TraditionalPipeline traditionalPipeline) {
         this(ontologyPipeline, traditionalPipeline,
                 new ThreadPoolExecutor(POOL_SIZE, POOL_SIZE, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
