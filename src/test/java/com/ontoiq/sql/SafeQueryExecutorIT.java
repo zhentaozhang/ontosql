@@ -32,7 +32,7 @@ class SafeQueryExecutorIT {
     @Test
     @DisplayName("普通合法 SELECT 查询正常执行并返回列与行")
     void execute_PlainSelect_ReturnsResultTable() {
-        ResultTable table = safeQueryExecutor.execute("SELECT patient_id, name, gender FROM dim_patient LIMIT 5");
+        ResultTable table = safeQueryExecutor.execute("SELECT patient_id, patient_name, gender FROM dim_patient LIMIT 5");
 
         assertNull(table.getError(), "查询不应有错误");
         assertEquals(3, table.getColumns().size(), "列数应为 3");
@@ -60,7 +60,7 @@ class SafeQueryExecutorIT {
         assertNotNull(dropTable.getError(), "DROP 操作必须返回错误");
         assertTrue(dropTable.getError().contains("仅允许"), "错误说明: " + dropTable.getError());
 
-        ResultTable updateTable = safeQueryExecutor.execute("UPDATE dim_patient SET name = 'hacker'");
+        ResultTable updateTable = safeQueryExecutor.execute("UPDATE dim_patient SET patient_name = 'hacker'");
         assertNotNull(updateTable.getError(), "UPDATE 操作必须返回错误");
     }
 

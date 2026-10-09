@@ -60,7 +60,7 @@ class SchemaLoaderIT {
         assertNotNull(cols, "列名列表不能为空");
         assertFalse(cols.isEmpty(), "列名列表不应为空");
         assertTrue(cols.contains("patient_id"));
-        assertTrue(cols.contains("name"));
+        assertTrue(cols.contains("patient_name"));
     }
 
     @Test

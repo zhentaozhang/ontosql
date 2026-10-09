@@ -41,7 +41,7 @@ class OntologyRepositoryIT {
         // 验证核心保护实例
         OntologyModel.OntInstance e11 = model.instanceByCode("E11");
         assertNotNull(e11, "应加载 E11 (2型糖尿病) 实例");
-        assertEquals("CLS_DISEASE", e11.getClassCode());
+        assertEquals("CLS_DIABETES", e11.getClassCode());
 
         OntologyModel.OntInstance metformin = model.instanceByCode("D_METFORMIN");
         assertNotNull(metformin, "应加载 D_METFORMIN (二甲双胍) 实例");

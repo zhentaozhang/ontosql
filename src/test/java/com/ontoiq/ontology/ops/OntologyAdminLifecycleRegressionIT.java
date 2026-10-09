@@ -80,8 +80,8 @@ class OntologyAdminLifecycleRegressionIT {
             assertNotNull(afterResult.getSql(), "热重载后应生成有效 SQL");
             assertTrue(afterResult.getSql().contains(targetCode),
                     "热重载后 SQL 必须包含二甲双胍编码 " + targetCode);
-            assertTrue(afterResult.getSql().contains("fact_prescription"),
-                    "热重载后 SQL 必须关联处方表 fact_prescription");
+            assertTrue(afterResult.getSql().contains("fact_medication"),
+                    "热重载后 SQL 必须关联处方表 fact_medication");
 
             assertNotNull(afterResult.getResult(), "查询结果集不能为 null");
             assertFalse(afterResult.getResult().getRows().isEmpty(), "查询结果行集不能为空");
