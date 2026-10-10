@@ -77,7 +77,7 @@ class SafeQueryExecutorTest {
         SafeQueryExecutor executor = executor();
         // 执行 + 断言
         assertThrows(IllegalArgumentException.class,
-                () -> executor.validate("update dim_patient set name = 'x'"), "小写 update 应同样被拒绝");
+                () -> executor.validate("update dim_patient set patient_name = 'x'"), "小写 update 应同样被拒绝");
     }
 
     @Test

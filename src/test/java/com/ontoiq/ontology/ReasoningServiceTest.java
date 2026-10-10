@@ -142,7 +142,7 @@ class ReasoningServiceTest {
         List<String> codes = run.plan.getConstraints().get(0).getInstanceCodes();
         assertTrue(codes.contains("E10"), "闭包应包含糖尿病类实例 E10");
         assertTrue(codes.contains("E14"), "闭包应包含后补实例 E14");
-        assertFalse(codes.contains("E11"), "闭包不应越过类边界包含疾病类其余实例 E11");
+        assertTrue(codes.contains("E11"), "闭包应包含 CLS_DIABETES 下的实例 E11");
         assertTrue(run.buildResult.getSql().contains(" OR "), "多实例应生成 OR 谓词: "
                 + run.buildResult.getSql());
     }

@@ -57,7 +57,7 @@ class SqlRiskLinterTest {
 
     @Test
     void testNonMysqlSyntax() {
-        List<String> codes = codes(linter.lint("SELECT * FROM dim_patient WHERE name ILIKE '%x%'", "叫什么"));
+        List<String> codes = codes(linter.lint("SELECT * FROM dim_patient WHERE patient_name ILIKE '%x%'", "叫什么"));
         assertTrue(codes.contains("NON_MYSQL"), "ILIKE 应命中 NON_MYSQL: " + codes);
     }
 

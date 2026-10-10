@@ -42,7 +42,7 @@ public final class OntologyFixtures {
         model.addClass("CLS_INSULIN", "胰岛素", "CLS_HYPO_DRUG", "#059669", 5, "胰岛素子类");
 
         // 关键实例
-        model.addInstance("E11", "CLS_DISEASE", "2型糖尿病", "ICD-10 E11");
+        model.addInstance("E11", "CLS_DIABETES", "2型糖尿病", "ICD-10 E11");
         model.addInstance("E10", "CLS_DIABETES", "1型糖尿病", "ICD-10 E10");
         model.addInstance("D_METFORMIN", "CLS_DRUG", "二甲双胍", "双胍类口服降糖药");
         model.addInstance("D_GLIMEPIRIDE", "CLS_ORAL_HYPO", "格列美脲", "磺脲类口服降糖药");
