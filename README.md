@@ -177,6 +177,6 @@ mvn test        # 只跑单元测试，无外部依赖
 mvn verify      # 额外跑集成测试（需要 MySQL）
 ```
 
-- 单元测试 199 条，纯内存执行。
-- 集成测试 28 条，覆盖迁移、本体仓库、事务回滚与审计、Spring 上下文装配、安全过滤链、36 题问答冒烟等；当 MySQL 不可达时自动跳过。
-- CI 配置位于 `.github/workflows/ci.yml`，会拉起 MySQL 服务并执行单元测试、集成测试、打包与容器探活。
+- 单元测试 233 条（42 个测试类），纯内存执行；其中包含一条无数据库依赖的 Spring 上下文装配冒烟测试，可在无 Docker 环境下捕获 Bean 装配回归。
+- 集成测试 33 条，覆盖迁移、本体仓库、事务回滚与审计、Spring 上下文装配、安全过滤链、36 题问答冒烟等；当 MySQL（Docker）不可达时自动跳过。
+- CI 配置位于 `.github/workflows/ci.yml`，会拉起 MySQL 服务并执行单元测试、集成测试、打包、容器探活（`/actuator/health`、`/v3/api-docs`、`/swagger-ui/index.html`）与 JaCoCo 覆盖率门禁。

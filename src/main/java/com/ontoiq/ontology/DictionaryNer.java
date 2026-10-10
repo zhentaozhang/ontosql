@@ -45,6 +45,11 @@ public class DictionaryNer {
         COMPARE_WORDS.put("不大于", "<=");
         COMPARE_WORDS.put("小于", "<");
         COMPARE_WORDS.put("低于", "<");
+        COMPARE_WORDS.put("偏高", ">=");
+        COMPARE_WORDS.put("升高", ">=");
+        COMPARE_WORDS.put("超标", ">=");
+        COMPARE_WORDS.put("偏低", "<=");
+        COMPARE_WORDS.put("降低", "<=");
         COMPARE_WORDS.put("以上", ">=");
         COMPARE_WORDS.put("以下", "<=");
         COMPARE_WORDS.put("至少", ">=");
@@ -192,29 +197,33 @@ public class DictionaryNer {
     private record MatchResult(List<DictEntry> entries, int termLength) {
     }
 
-    /** 从 from 起的最长词典命中（先按原文走 Trie，ASCII 场景再按小写重走一次） */
+    /** 从 from 起的最长词典命中（顺向 Trie 遍历，保留最大匹配长度） */
     private MatchResult longestMatch(String text, String lowerText, int from) {
-        for (int len = Math.min(maxTermLength, text.length() - from); len >= 1; len--) {
-            List<DictEntry> entries = walk(text, from, len);
-            if (entries == null) {
-                entries = walk(lowerText, from, len);
-            }
-            if (entries != null) {
-                return new MatchResult(entries, len);
-            }
+        MatchResult exact = walkLongest(text, from);
+        MatchResult lower = walkLongest(lowerText, from);
+        if (exact == null) {
+            return lower;
         }
-        return null;
+        if (lower == null) {
+            return exact;
+        }
+        return lower.termLength() > exact.termLength() ? lower : exact;
     }
 
-    private List<DictEntry> walk(String text, int from, int len) {
+    private MatchResult walkLongest(String text, int from) {
         TrieNode node = root;
-        for (int i = 0; i < len; i++) {
+        MatchResult best = null;
+        int maxLen = Math.min(maxTermLength, text.length() - from);
+        for (int i = 0; i < maxLen; i++) {
             node = node.children.get(text.charAt(from + i));
             if (node == null) {
-                return null;
+                break;
+            }
+            if (!node.entries.isEmpty()) {
+                best = new MatchResult(node.entries, i + 1);
             }
         }
-        return node.entries.isEmpty() ? null : node.entries;
+        return best;
     }
 
     private List<Mention> toMentions(List<DictEntry> entries, String text, int begin, int termLength) {

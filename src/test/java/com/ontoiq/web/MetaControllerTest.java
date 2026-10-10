@@ -3,6 +3,7 @@ package com.ontoiq.web;
 import com.ontoiq.config.LlmProperties;
 import com.ontoiq.llm.LlmCache;
 import com.ontoiq.llm.LlmClient;
+import com.ontoiq.metrics.OntoIqMetrics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,7 +37,7 @@ class MetaControllerTest {
         LlmClient client = mock(LlmClient.class);
         when(client.getLastMode()).thenReturn("llm");
 
-        MetaController controller = new MetaController(jdbc, props, cache, client);
+        MetaController controller = new MetaController(jdbc, props, cache, client, new OntoIqMetrics(null));
         Map<String, Object> status = controller.llmStatus();
 
         assertNotNull(status);
@@ -62,7 +63,7 @@ class MetaControllerTest {
 
         when(cache.clear()).thenReturn(5);
 
-        MetaController controller = new MetaController(jdbc, props, cache, client);
+        MetaController controller = new MetaController(jdbc, props, cache, client, new OntoIqMetrics(null));
         Map<String, Object> resp = controller.clearCache();
 
         assertEquals(5, resp.get("cleared"));
@@ -80,7 +81,13 @@ class MetaControllerTest {
         // 100k prompt tokens (0.1元) + 10k completion tokens (0.02元) = 0.12元
         when(cache.costStats()).thenReturn(new LlmCache.CostStats(36, 100000, 10000, 110000));
 
-        MetaController controller = new MetaController(jdbc, props, cache, client);
+        // 本体执行计数与传统缓存查询数无关：模拟本体管线执行 3 次
+        OntoIqMetrics metrics = new OntoIqMetrics(null);
+        metrics.recordOntologyQuery();
+        metrics.recordOntologyQuery();
+        metrics.recordOntologyQuery();
+
+        MetaController controller = new MetaController(jdbc, props, cache, client, metrics);
         Map<String, Object> summary = controller.costSummary();
 
         assertNotNull(summary);
@@ -95,12 +102,17 @@ class MetaControllerTest {
         assertEquals(110000L, trad.get("totalTokens"));
         assertEquals(0.12, trad.get("estimatedCostCny"));
 
-        assertEquals(36L, ont.get("cachedQueries"));
+        assertEquals((long) metrics.ontologyQueryCount(), ont.get("cachedQueries"));
+        assertEquals(3L, ont.get("cachedQueries"));
         assertEquals(0L, ont.get("totalTokens"));
         assertEquals(0.0, ont.get("estimatedCostCny"));
 
-        assertEquals(0.12, summary.get("costSavingsCny"));
-        assertEquals("100%", summary.get("costSavingsPercent"));
+        // 节省额 = 传统成本 - 本体成本(0)；节省率 = 节省额/传统成本（totalTokens>0）
+        double traditionalCost = 0.12;
+        double savingsCny = traditionalCost - 0.0;
+        long savingsPct = 110000 > 0 ? Math.round(savingsCny / traditionalCost * 100) : 0L;
+        assertEquals(savingsCny, summary.get("costSavingsCny"));
+        assertEquals(savingsPct + "%", summary.get("costSavingsPercent"));
         assertTrue(String.valueOf(summary.get("pricingStandard")).contains("DeepSeek V3"));
     }
 }

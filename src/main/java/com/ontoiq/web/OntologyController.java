@@ -2,6 +2,8 @@ package com.ontoiq.web;
 
 import com.ontoiq.ontology.OntologyModel;
 import com.ontoiq.ontology.OntologyRepository;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,6 +19,7 @@ import java.util.List;
  * entity 按 kind 判别类/实例，类详情 instances 上限 50 条 + instanceTotal。
  *
  */
+@Tag(name = "本体图谱接口", description = "领域本体树形层级、力导向图谱与概念实体详情查询")
 @RestController
 @RequestMapping("/api/ontology")
 public class OntologyController {
@@ -30,6 +33,7 @@ public class OntologyController {
         this.repository = repository;
     }
 
+    @Operation(summary = "获取本体类目树", description = "递归返回领域概念类的父子层级关系树及实例计数")
     @GetMapping("/tree")
     public List<TreeNodeDto> tree() {
         List<TreeNodeDto> roots = new ArrayList<>();
@@ -53,6 +57,7 @@ public class OntologyController {
         return node;
     }
 
+    @Operation(summary = "获取完整本体知识图谱", description = "返回图谱可视化所需节点（类/实例）与边（数据关系/子类闭包）")
     @GetMapping("/graph")
     public GraphDto graph() {
         OntologyModel model = repository.getModel();
@@ -88,6 +93,7 @@ public class OntologyController {
         return graph;
     }
 
+    @Operation(summary = "查询概念类或实例详情", description = "按概念编码（如 CLS_DIABETES 或 E11）查询详细属性、同义词及物理映射信息")
     @GetMapping("/entity/{code}")
     public Object entity(@PathVariable String code) {
         OntologyModel model = repository.getModel();

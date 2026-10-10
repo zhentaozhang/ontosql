@@ -1,7 +1,9 @@
 package com.ontoiq.ontology;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -12,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class OntologyRepositoryReloadTest {
@@ -93,5 +96,22 @@ class OntologyRepositoryReloadTest {
         assertNotNull(mapping, "映射 ref_code 应解析为实例 code（预载 id->code 内存解析）");
         assertEquals("fact_medication", mapping.getTableName(), "映射表名应保留");
         verify(jdbc, never()).queryForList(contains("WHERE id"), any(Class.class), any());
+    }
+
+    @Test
+    void reload运行时重建失败回退模型引用() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(anyString())).thenReturn(new ArrayList<Map<String, Object>>());
+        when(jdbc.queryForObject(anyString(), eq(Long.class))).thenReturn(5L);
+        OntologyRepository repository = new OntologyRepository(jdbc);
+        OntologyModel before = repository.getModel();
+
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        doThrow(new IllegalStateException("rebuild boom")).when(publisher)
+                .publishEvent(any(OntologyModelReloadedEvent.class));
+        ReflectionTestUtils.setField(repository, "eventPublisher", publisher);
+
+        assertThrows(IllegalStateException.class, repository::reload);
+        assertSame(before, repository.getModel(), "监听方重建失败应回退模型引用，避免版本错位");
     }
 }

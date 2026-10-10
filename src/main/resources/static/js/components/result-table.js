@@ -97,6 +97,11 @@ export function renderResult(result, options) {
         });
         body.appendChild(el('tr', null, cells));
     });
+    if (columns.length > 0 && rows.length === 0) {
+        body.appendChild(el('tr', null, [
+            el('td', {class: 'result-empty-cell', colspan: String(columns.length), text: '无匹配数据'})
+        ]));
+    }
     table.appendChild(body);
     wrap.appendChild(table);
 

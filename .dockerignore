@@ -1,0 +1,15 @@
+.git
+.github
+.idea
+*.iml
+.DS_Store
+node_modules/
+*.log
+target/
+.flattened-pom.xml
+local.yml
+.codegraph/
+.github-token
+docker-compose.yml
+README.md
+docs/

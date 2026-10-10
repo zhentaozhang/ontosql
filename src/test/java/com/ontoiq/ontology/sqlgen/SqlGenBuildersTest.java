@@ -57,6 +57,28 @@ class SqlGenBuildersTest {
     }
 
     @Test
+    void groupSqlBuilderRejectsIllegalAnchorGroupColumn() {
+        QueryPlan plan = new QueryPlan();
+        plan.setGroupColumn("region; DROP TABLE ont_instance");
+        PathPlanner.PathPlan paths = new PathPlanner.PathPlan();
+        paths.setOk(true);
+        paths.setAnchorTable("dim_patient");
+        BuildResult result = groupBuilder.build(plan, paths);
+        assertFalse(result.isOk());
+        assertTrue(result.getError().contains("非法分组列名"));
+    }
+
+    @Test
+    void groupSqlBuilderRejectsIllegalEventGroupColumn() {
+        QueryPlan plan = new QueryPlan();
+        plan.setGroupHostClassCode("CLS_DIAGNOSIS");
+        plan.setGroupColumn("disease_name) FROM x --");
+        BuildResult result = groupBuilder.buildGroupByEventColumn(plan);
+        assertFalse(result.isOk());
+        assertTrue(result.getError().contains("非法分组列名"));
+    }
+
+    @Test
     void topNSqlBuilderHandlesMissingMapping() {
         QueryPlan plan = new QueryPlan();
         plan.setTopNGroupClassCode("CLS_NON_EXISTENT");

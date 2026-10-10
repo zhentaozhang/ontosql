@@ -7,12 +7,14 @@ import com.ontoiq.tradnl.TraditionalPipeline;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -33,7 +35,9 @@ public class CompareService {
 
     private static final Logger log = LoggerFactory.getLogger(CompareService.class);
 
-    private static final int POOL_SIZE = 2;
+    private static final int CORE_POOL_SIZE = 8;
+    private static final int MAX_POOL_SIZE = 16;
+    private static final int QUEUE_CAPACITY = 64;
     private static final long KEEP_ALIVE_SECONDS = 60L;
     /** 双管线整体执行上限；超时即取消任务并报 503（B0503） */
     private static final long PIPELINE_TIMEOUT_SECONDS = 120L;
@@ -45,8 +49,8 @@ public class CompareService {
     @Autowired
     public CompareService(OntologyPipeline ontologyPipeline, TraditionalPipeline traditionalPipeline) {
         this(ontologyPipeline, traditionalPipeline,
-                new ThreadPoolExecutor(POOL_SIZE, POOL_SIZE, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
-                        new LinkedBlockingQueue<>(16), new NamedThreadFactory()));
+                new ThreadPoolExecutor(CORE_POOL_SIZE, MAX_POOL_SIZE, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
+                        new LinkedBlockingQueue<>(QUEUE_CAPACITY), new NamedThreadFactory()));
     }
 
     /** 测试注入用：允许传入自建执行器验证过载/超时语义。 */
@@ -67,7 +71,9 @@ public class CompareService {
         List<Future<PipelineResult>> futures;
         try {
             futures = executor.invokeAll(
-                    List.of(() -> ontologyPipeline.answer(question), () -> traditionalPipeline.answer(question, forceMock)),
+                    List.of(
+                            withTraceContext(() -> ontologyPipeline.answer(question)),
+                            withTraceContext(() -> traditionalPipeline.answer(question, forceMock))),
                     PIPELINE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (RejectedExecutionException e) {
             log.warn("对比服务已饱和，拒绝新请求: {}", e.getMessage());
@@ -97,6 +103,23 @@ public class CompareService {
         body.put("ontology", ontology);
         body.put("traditional", traditional);
         return body;
+    }
+
+    /** 工作线程 MDC 透传：快照提交线程的 traceId，任务体首行恢复，finally 清理。 */
+    private static <T> Callable<T> withTraceContext(Callable<T> task) {
+        String traceId = MDC.get("traceId");
+        return () -> {
+            if (traceId != null) {
+                MDC.put("traceId", traceId);
+            }
+            try {
+                return task.call();
+            } finally {
+                if (traceId != null) {
+                    MDC.remove("traceId");
+                }
+            }
+        };
     }
 
     @PreDestroy

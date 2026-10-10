@@ -14,6 +14,7 @@ import com.ontoiq.support.PipelineResult;
 import com.ontoiq.support.RiskFinding;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -51,10 +52,30 @@ public class TraditionalPipeline {
     private final MockLlmGenerator mockGenerator;
     private final SafeQueryExecutor safeQueryExecutor;
     private final SqlRiskLinter riskLinter;
+    private final com.ontoiq.config.LlmProperties llmProperties;
+    private final com.ontoiq.metrics.OntoIqMetrics metrics;
 
     public TraditionalPipeline(SchemaLoader schemaLoader, SchemaLinker schemaLinker, JoinInferer joinInferer,
                                LlmClient llmClient, MockLlmGenerator mockGenerator,
                                SafeQueryExecutor safeQueryExecutor, SqlRiskLinter riskLinter) {
+        this(schemaLoader, schemaLinker, joinInferer, llmClient, mockGenerator, safeQueryExecutor, riskLinter,
+                new com.ontoiq.config.LlmProperties(), null);
+    }
+
+    public TraditionalPipeline(SchemaLoader schemaLoader, SchemaLinker schemaLinker, JoinInferer joinInferer,
+                               LlmClient llmClient, MockLlmGenerator mockGenerator,
+                               SafeQueryExecutor safeQueryExecutor, SqlRiskLinter riskLinter,
+                               com.ontoiq.config.LlmProperties llmProperties) {
+        this(schemaLoader, schemaLinker, joinInferer, llmClient, mockGenerator, safeQueryExecutor, riskLinter,
+                llmProperties, null);
+    }
+
+    @Autowired
+    public TraditionalPipeline(SchemaLoader schemaLoader, SchemaLinker schemaLinker, JoinInferer joinInferer,
+                               LlmClient llmClient, MockLlmGenerator mockGenerator,
+                               SafeQueryExecutor safeQueryExecutor, SqlRiskLinter riskLinter,
+                               com.ontoiq.config.LlmProperties llmProperties,
+                               com.ontoiq.metrics.OntoIqMetrics metrics) {
         this.schemaLoader = schemaLoader;
         this.schemaLinker = schemaLinker;
         this.joinInferer = joinInferer;
@@ -62,6 +83,8 @@ public class TraditionalPipeline {
         this.mockGenerator = mockGenerator;
         this.safeQueryExecutor = safeQueryExecutor;
         this.riskLinter = riskLinter;
+        this.llmProperties = llmProperties != null ? llmProperties : new com.ontoiq.config.LlmProperties();
+        this.metrics = metrics;
     }
 
     public PipelineResult answer(String question) {
@@ -81,17 +104,21 @@ public class TraditionalPipeline {
             log.error("传统管线执行异常", e);
             out.setError("传统管线执行异常: " + e.getMessage());
         }
+        long durationNanos = System.nanoTime() - startTotal;
         out.setSteps(ctx.getSteps());
-        out.setTotalElapsedMs(Math.max(1, (System.nanoTime() - startTotal) / 1_000_000));
+        out.setTotalElapsedMs(Math.max(1, durationNanos / 1_000_000));
+        if (metrics != null) {
+            metrics.recordQueryDuration(ENGINE, out.getError() == null ? "ok" : "error", durationNanos);
+        }
         return out;
     }
 
     private void run(String question, boolean forceMock, TraceContext ctx, PipelineResult out) {
         List<SchemaLinker.SchemaColumn> columns = stepSchema(ctx);
-        stepLink(ctx, question, columns);
-        stepJoin(ctx, columns);
+        SchemaLinker.LinkResult linkResult = stepLink(ctx, question, columns);
+        List<JoinInferer.JoinCandidate> joins = stepJoin(ctx, columns);
 
-        Generated generated = stepGenerate(ctx, question, columns, forceMock);
+        Generated generated = stepGenerate(ctx, question, columns, forceMock, linkResult, joins);
         LlmClient.GenerationResult gen = generated.gen();
         String sql = gen.getSql();
         ResultTable result = generated.result();
@@ -141,20 +168,23 @@ public class TraditionalPipeline {
     }
 
     /** 第三步：关联推断 */
-    private void stepJoin(TraceContext ctx, List<SchemaLinker.SchemaColumn> columns) {
+    private List<JoinInferer.JoinCandidate> stepJoin(TraceContext ctx, List<SchemaLinker.SchemaColumn> columns) {
         TraceStep step = ctx.begin("join", "关联推断");
         List<JoinInferer.JoinCandidate> joins = joinInferer.infer(columns);
         for (JoinInferer.JoinCandidate j : joins) {
             step.relationEdge(j.tableA() + "." + j.columnName(), j.tableB() + "." + j.columnName(), "同名列可关联");
         }
         ctx.end(step, "ok", "按同名列推断出 " + joins.size() + " 个候选关联（无基数语义）");
+        return joins;
     }
 
-    /** 第四步：LLM 生成（失败一次纠错重试；forceMock 直接确定性生成），并执行 */
+    /** 第四步：LLM 生成（支持 Schema 动态剪枝；失败一次纠错重试；forceMock 直接确定性生成），并执行 */
     private Generated stepGenerate(TraceContext ctx, String question,
-                                   List<SchemaLinker.SchemaColumn> columns, boolean forceMock) {
+                                   List<SchemaLinker.SchemaColumn> columns, boolean forceMock,
+                                   SchemaLinker.LinkResult linkResult,
+                                   List<JoinInferer.JoinCandidate> joins) {
         TraceStep step = ctx.begin("generate", "LLM 生成");
-        String ddl = schemaLoader.loadDdl();
+        String ddl = resolveDdl(step, linkResult, joins);
         LlmClient.GenerationResult gen;
         if (forceMock) {
             String content = mockGenerator.generateContent(question);
@@ -263,5 +293,33 @@ public class TraditionalPipeline {
             return "";
         }
         return text.length() <= limit ? text : text.substring(0, limit) + " ...（截断）";
+    }
+
+    private String resolveDdl(TraceStep step, SchemaLinker.LinkResult linkResult,
+                              List<JoinInferer.JoinCandidate> joins) {
+        if (llmProperties != null && Boolean.TRUE.equals(llmProperties.getSchemaPruningEnabled())
+                && linkResult != null && !linkResult.getMatches().isEmpty()) {
+            java.util.Set<String> matchedTables = linkResult.getMatches().stream()
+                    .map(SchemaLinker.Match::getTableName)
+                    .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+            java.util.Set<String> targetTables = new java.util.LinkedHashSet<>(matchedTables);
+            if (joins != null) {
+                for (JoinInferer.JoinCandidate j : joins) {
+                    if (matchedTables.contains(j.tableA())) {
+                        targetTables.add(j.tableB());
+                    } else if (matchedTables.contains(j.tableB())) {
+                        targetTables.add(j.tableA());
+                    }
+                }
+            }
+            if (targetTables.size() < schemaLoader.businessTables().size()) {
+                String pruned = schemaLoader.loadDdl(targetTables);
+                step.kv("Prompt剪枝", targetTables.size() + " 张业务表",
+                        String.join(", ", targetTables),
+                        "动态剪枝节约 Token 消耗（原始 " + schemaLoader.businessTables().size() + " 表）");
+                return pruned;
+            }
+        }
+        return schemaLoader.loadDdl();
     }
 }

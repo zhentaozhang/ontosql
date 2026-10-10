@@ -44,8 +44,11 @@ public class SecurityConfig {
             throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/benchmark/**", "/api/ontology/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/security/csrf", "/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/api/benchmark/**", "/api/ontology/admin/**",
+                                "/api/meta/llm-cache/**", "/api/meta/tables").hasRole("ADMIN")
+                        .requestMatchers("/api/security/csrf", "/actuator/health", "/actuator/health/**",
+                                "/actuator/info", "/actuator/prometheus",
+                                "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .requestMatchers("/", "/index.html", "/login.html", "/css/**", "/js/**",
                                 "/error", "/*.png", "/*.svg", "/*.ico", "/*.jpg", "/*.webp").permitAll()

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ontoiq.config.LlmProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -39,16 +40,32 @@ public class LlmClient {
     private final MockLlmGenerator mockGenerator;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private final LlmCircuitBreaker circuitBreaker;
+    private final com.ontoiq.metrics.OntoIqMetrics metrics;
 
     /** 最近一次生成模式（llm / llm-cache / mock），供元数据端点展示 */
     private volatile String lastMode = "mock";
 
     public LlmClient(LlmProperties properties, LlmCache cache, MockLlmGenerator mockGenerator,
                      ObjectMapper objectMapper) {
+        this(properties, cache, mockGenerator, objectMapper, new LlmCircuitBreaker(), null);
+    }
+
+    public LlmClient(LlmProperties properties, LlmCache cache, MockLlmGenerator mockGenerator,
+                     ObjectMapper objectMapper, LlmCircuitBreaker circuitBreaker) {
+        this(properties, cache, mockGenerator, objectMapper, circuitBreaker, null);
+    }
+
+    @Autowired
+    public LlmClient(LlmProperties properties, LlmCache cache, MockLlmGenerator mockGenerator,
+                     ObjectMapper objectMapper, LlmCircuitBreaker circuitBreaker,
+                     com.ontoiq.metrics.OntoIqMetrics metrics) {
         this.properties = properties;
         this.cache = cache;
         this.mockGenerator = mockGenerator;
         this.objectMapper = objectMapper;
+        this.circuitBreaker = circuitBreaker != null ? circuitBreaker : new LlmCircuitBreaker();
+        this.metrics = metrics;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(properties.getConnectTimeoutMs()))
                 .build();
@@ -114,6 +131,10 @@ public class LlmClient {
         return lastMode;
     }
 
+    public LlmCircuitBreaker getCircuitBreaker() {
+        return circuitBreaker;
+    }
+
     /** 主入口：缓存 -> 真实调用（重试）-> 降级 Mock */
     public GenerationResult generate(String question, String ddl) {
         lastMode = "mock";
@@ -135,6 +156,11 @@ public class LlmClient {
             return new GenerationResult("llm-cache", cached.getResponseText(), sql, model, null, null, null);
         }
 
+        // 熔断防护检查：若处于 OPEN 状态，快速降级，不浪费远程连接与工作线程
+        if (!circuitBreaker.allowRequest()) {
+            return mock("LLM 熔断器处于 OPEN 状态（连续失败率超 50%，开启快速降级防护）", question);
+        }
+
         int retries = properties.getRetries() == null ? 0 : properties.getRetries();
         long backoffMs = properties.getRetryBackoffMs() == null ? 1000L : properties.getRetryBackoffMs();
         String lastError = null;
@@ -146,6 +172,7 @@ public class LlmClient {
                     Thread.sleep(delay);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
+                    circuitBreaker.recordFailure();
                     return mock("调用被中断（退避等待期间）", question);
                 }
             }
@@ -154,6 +181,10 @@ public class LlmClient {
                 String sql = SqlExtractor.extract(reply.content());
                 cache.save(cacheKey, model, question, reply.promptTokens(), reply.completionTokens(),
                         reply.content(), sql);
+                circuitBreaker.recordSuccess();
+                if (metrics != null && reply.promptTokens() != null) {
+                    metrics.recordLlmTokens(reply.promptTokens(), reply.completionTokens() != null ? reply.completionTokens() : 0);
+                }
                 lastMode = "llm";
                 return new GenerationResult("llm", reply.content(), sql, model,
                         reply.promptTokens(), reply.completionTokens(), null);
@@ -163,14 +194,15 @@ public class LlmClient {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 log.warn("LLM 调用被中断");
+                circuitBreaker.recordFailure();
                 return mock("调用被中断（" + (lastError == null ? "interrupted" : lastError) + "）", question);
             } catch (IOException | RuntimeException e) {
                 lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
                 log.warn("LLM 调用失败（第 {} 次）: {}", attempt + 1, lastError);
             }
         }
+        circuitBreaker.recordFailure();
         return mock("LLM 调用失败已重试 " + (retries + 1) + " 次: " + lastError, question);
-
     }
 
     private GenerationResult mock(String reason, String question) {

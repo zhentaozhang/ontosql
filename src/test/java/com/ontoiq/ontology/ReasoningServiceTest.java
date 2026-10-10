@@ -297,6 +297,56 @@ class ReasoningServiceTest {
         assertTrue(run.buildResult.getError().contains("均值"), "错误应指出均值前提不满足: " + run.buildResult.getError());
     }
 
+    @Test
+    void instanceSpecificRangeEvaluatedAgainstRefRange() {
+        // LAB_FBG 空腹血糖参考 3.9-6.1，数值 7.0 应在可信区间内（合法但偏离正常值）
+        OntologyModel model = OntologyFixtures.fullModel();
+        OntologyFixtures.PlanAndResult run = OntologyFixtures.runToPlan(model, "空腹血糖大于7的患者");
+        QueryPlan.Constraint constraint = run.plan.getConstraints().get(0);
+        assertEquals(">", constraint.getValueOperator());
+        assertEquals(Double.valueOf(7D), constraint.getValueNumber());
+        assertFalse(hasWarningLike(run.plan, "单位"), "空腹血糖 7 在可信区间内，不应误报单位可疑警告");
+    }
+
+    @Test
+    void semanticComparisonWithoutNumberBindsReferenceThreshold() {
+        // "空腹血糖偏高" 未输入具体数字，常识推理引擎自动按参考上限 6.1 生成条件
+        OntologyModel model = OntologyFixtures.fullModel();
+        OntologyFixtures.PlanAndResult run = OntologyFixtures.runToPlan(model, "空腹血糖偏高的患者");
+        assertEquals(1, run.plan.getConstraints().size(), "应自动形成空腹血糖数值约束");
+        QueryPlan.Constraint constraint = run.plan.getConstraints().get(0);
+        assertEquals("result_value", constraint.getValueColumn());
+        assertEquals(Double.valueOf(6.1D), constraint.getValueNumber(), "空腹血糖偏高应自动绑定参考上限 6.1");
+        assertTrue(run.buildResult.isOk(), "应成功生成 SQL");
+        assertTrue(run.buildResult.getSql().contains("result_value >= 6.1")
+                || run.buildResult.getSql().contains("result_value > 6.1"), "SQL 应包含偏高数值过滤");
+    }
+
+    @Test
+    void semanticComparisonLowWithoutNumberBindsReferenceLowThreshold() {
+        // "空腹血糖偏低" 未输入具体数字，常识推理引擎自动按参考下限 3.9 生成条件
+        OntologyModel model = OntologyFixtures.fullModel();
+        OntologyFixtures.PlanAndResult run = OntologyFixtures.runToPlan(model, "空腹血糖偏低的患者");
+        assertEquals(1, run.plan.getConstraints().size(), "应自动形成空腹血糖数值约束");
+        QueryPlan.Constraint constraint = run.plan.getConstraints().get(0);
+        assertEquals("result_value", constraint.getValueColumn());
+        assertEquals(Double.valueOf(3.9D), constraint.getValueNumber(), "空腹血糖偏低应自动绑定参考下限 3.9");
+        assertTrue(run.buildResult.isOk(), "应成功生成 SQL");
+        assertTrue(run.buildResult.getSql().contains("result_value <= 3.9")
+                || run.buildResult.getSql().contains("result_value < 3.9"), "SQL 应包含偏低数值过滤");
+    }
+
+    @Test
+    void tildeReferenceRangeParsedSuccessfully() {
+        OntologyModel model = new OntologyModel();
+        model.addClass("CLS_LAB_TEST", "检验项目", null, "#fff", 1, "");
+        model.addInstance("LAB_ALT", "CLS_LAB_TEST", "谷丙转氨酶", "血清，参考 7～40");
+        OntologyModel.OntInstance alt = model.instanceByCode("LAB_ALT");
+        assertTrue(alt.hasReferenceRange());
+        assertEquals(new java.math.BigDecimal("7"), alt.getRefLow());
+        assertEquals(new java.math.BigDecimal("40"), alt.getRefHigh());
+    }
+
     private boolean containsText(TraceContext.TraceStep step, String keyword) {
         for (TraceItem item : step.getItems()) {
             if (item.getText() != null && item.getText().contains(keyword)) {

@@ -6,6 +6,7 @@ import com.ontoiq.ontology.PathToSqlBuilder.BuildResult;
 import com.ontoiq.ontology.QueryPlan;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static com.ontoiq.ontology.sqlgen.SqlPredicateRenderer.ANCHOR_ALIAS;
 import static com.ontoiq.ontology.sqlgen.SqlPredicateRenderer.COUNT_ALIAS;
@@ -16,6 +17,9 @@ import static com.ontoiq.ontology.sqlgen.SqlPredicateRenderer.DEFAULT_GROUP_COLU
  * 支持患者锚表属性/表达式分组，及事件表列记录数分组。
  */
 public class GroupSqlBuilder {
+
+    /** 分组列名白名单：仅允许裸列名，防止拼接点被注入非列名片段。 */
+    private static final Pattern COLUMN_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
 
     private final OntologyModel model;
     private final SqlPredicateRenderer renderer;
@@ -30,6 +34,9 @@ public class GroupSqlBuilder {
             return buildGroupByEventColumn(plan);
         }
         String groupColumn = plan.getGroupColumn() == null ? DEFAULT_GROUP_COLUMN : plan.getGroupColumn();
+        if (!COLUMN_PATTERN.matcher(groupColumn).matches()) {
+            return BuildResult.fail("非法分组列名: " + groupColumn);
+        }
         String selectExpr = ANCHOR_ALIAS + "." + groupColumn;
         String groupBy = selectExpr;
         if (plan.getGroupExpression() != null) {
@@ -56,6 +63,9 @@ public class GroupSqlBuilder {
         }
         String table = classMapping.getTableName();
         String column = plan.getGroupColumn();
+        if (!COLUMN_PATTERN.matcher(column).matches()) {
+            return BuildResult.fail("非法分组列名: " + column);
+        }
         List<String> predicates = renderer.eventTablePredicates(plan, plan.getGroupHostClassCode(), table);
         StringBuilder sql = new StringBuilder();
         sql.append("SELECT CONCAT('[', GROUP_CONCAT(CONCAT(").append(column).append(", ':', ").append(COUNT_ALIAS)

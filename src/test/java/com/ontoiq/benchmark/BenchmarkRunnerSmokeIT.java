@@ -1,7 +1,7 @@
 package com.ontoiq.benchmark;
 
+import com.ontoiq.testsupport.MySqlContainerBase;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,7 +12,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@EnabledIf("com.ontoiq.testsupport.DbAvailability#reachable")
 @SpringBootTest
 @TestPropertySource(properties = {
         "ontoiq.security.users[0].username=admin",
@@ -21,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "ontoiq.llm.enabled=false"
 })
 @DisplayName("36 题基准自动化端到端冒烟集成测试")
-class BenchmarkRunnerSmokeIT {
+class BenchmarkRunnerSmokeIT extends MySqlContainerBase {
 
     @Autowired
     private BenchmarkRunner benchmarkRunner;

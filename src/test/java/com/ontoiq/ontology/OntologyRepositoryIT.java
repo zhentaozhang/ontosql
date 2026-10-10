@@ -1,7 +1,7 @@
 package com.ontoiq.ontology;
 
+import com.ontoiq.testsupport.MySqlContainerBase;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-@EnabledIf("com.ontoiq.testsupport.DbAvailability#reachable")
 @SpringBootTest
 @TestPropertySource(properties = {
         "ontoiq.security.users[0].username=admin",
@@ -21,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
         "ontoiq.llm.enabled=false"
 })
 @DisplayName("OntologyRepository 真实数据库元数据加载与热加载集成测试")
-class OntologyRepositoryIT {
+class OntologyRepositoryIT extends MySqlContainerBase {
 
     @Autowired
     private OntologyRepository repository;

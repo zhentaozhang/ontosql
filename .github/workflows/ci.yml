@@ -1,4 +1,4 @@
-name: OntoIQ CI/CD Pipeline
+name: OntoIQ CI
 
 on:
   push:
@@ -82,14 +82,32 @@ jobs:
           for i in {1..30}; do
             if curl -sf http://127.0.0.1:8080/actuator/health; then
               echo -e "\n容器健康检查通过！"
-              docker stop ontoiq-smoke-container
-              exit 0
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "容器健康检查超时！打印容器日志："
+              docker logs ontoiq-smoke-container
+              exit 1
             fi
             sleep 2
           done
-          echo "容器健康检查超时！打印容器日志："
-          docker logs ontoiq-smoke-container
-          exit 1
+
+          echo "校验 OpenAPI 文档 (/v3/api-docs)..."
+          if ! curl -sf http://127.0.0.1:8080/v3/api-docs | grep -q '"openapi"'; then
+            echo "OpenAPI 文档校验失败！打印容器日志："
+            docker logs ontoiq-smoke-container
+            exit 1
+          fi
+
+          echo "校验 Swagger UI (/swagger-ui/index.html)..."
+          if ! curl -sf http://127.0.0.1:8080/swagger-ui/index.html > /dev/null; then
+            echo "Swagger UI 校验失败！打印容器日志："
+            docker logs ontoiq-smoke-container
+            exit 1
+          fi
+
+          echo "全部探活校验通过！"
+          docker stop ontoiq-smoke-container
 
       - name: Archive Test Reports
         if: always()

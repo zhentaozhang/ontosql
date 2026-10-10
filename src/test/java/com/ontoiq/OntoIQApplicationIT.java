@@ -3,8 +3,8 @@ package com.ontoiq;
 import com.ontoiq.compare.CompareService;
 import com.ontoiq.ontology.OntologyRepository;
 import com.ontoiq.sql.SafeQueryExecutor;
+import com.ontoiq.testsupport.MySqlContainerBase;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,7 +13,6 @@ import org.springframework.test.context.TestPropertySource;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-@EnabledIf("com.ontoiq.testsupport.DbAvailability#reachable")
 @SpringBootTest
 @TestPropertySource(properties = {
         "ontoiq.security.users[0].username=admin",
@@ -22,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
         "ontoiq.llm.enabled=false"
 })
 @DisplayName("Spring Boot 完整上下文启动与 Bean 装配集成测试")
-class OntoIQApplicationIT {
+class OntoIQApplicationIT extends MySqlContainerBase {
 
     @Autowired
     private ApplicationContext applicationContext;

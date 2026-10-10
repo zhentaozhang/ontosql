@@ -7,12 +7,16 @@ spring:
     import: "optional:file:./local.yml"
   datasource:
     url: ${SPRING_DATASOURCE_URL:${ONTOIQ_DB_URL:jdbc:mysql://${ONTOIQ_DB_HOST:127.0.0.1}:${ONTOIQ_DB_PORT:3306}/ontoiq?useUnicode=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true}}
-    # 运行账号不允许回退到默认值：本地演示凭据放 local.yml（已 gitignore），生产经环境变量注入。
-    # 运行账号仅需 SELECT 权限（无 FILE、无 DDL），建表迁移用独立高权限账号。
+    # 运行账号安全规约：本地演示凭据放 local.yml（已 gitignore），生产经环境变量注入。
+    # 业务数据表 (dim_*, fact_*) 仅需 SELECT 权限；系统表 (ont_*, benchmark_*, llm_cache) 需 SELECT/INSERT/UPDATE/DELETE。
+    # 结构迁移需 DDL 权限（若要在生产环境实现权限隔离，可关闭 ontoiq.migration.enabled 并使用独立 DBA 账号外部执行迁移）。
+    # 远程数据库生产连接建议设置 useSSL=true 并通过 trustCertificateKeyStore 验证服务端证书。
     username: ${ONTOIQ_DB_USERNAME:}
     password: ${ONTOIQ_DB_PASSWORD:}
     hikari:
-      maximum-pool-size: 10
+      maximum-pool-size: 25
+      minimum-idle: 10
+      leak-detection-threshold: 30000
       connection-timeout: 5000
   jackson:
     default-property-inclusion: non_null
@@ -23,7 +27,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health, info
+        include: health, info, prometheus
   endpoint:
     health:
       probes:
@@ -51,3 +55,8 @@ ontoiq:
     max-tokens: 4000
     temperature: 0.0
     retries: 1
+    schema-pruning-enabled: true
+  migration:
+    enabled: ${ONTOIQ_MIGRATION_ENABLED:true}
+    baseline-on-existing: true
+    baseline-version: "1.3"

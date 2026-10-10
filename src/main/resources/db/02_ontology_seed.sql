@@ -5,6 +5,8 @@
 -- 分组类（CLS_*_GROUP）不映射物理表；可映射类 9 个。
 -- ----------------------------------------------------------------------------
 
+SET NAMES utf8mb4;
+
 USE ontoiq;
 
 TRUNCATE TABLE ont_class;
@@ -37,7 +39,13 @@ INSERT INTO ont_class (id, code, name_cn, parent_id, color, sort_no, remark) VAL
 (13, 'CLS_DIABETES',      '糖尿病类', 5,    '#ef4444', 2, 'E10-E14 糖尿病类目（子类闭包根）'),
 (14, 'CLS_HYPO_DRUG',     '降糖药',   7,    '#10b981', 4, '降糖药类目（口服降糖药 + 胰岛素）'),
 (15, 'CLS_ORAL_HYPO',     '口服降糖药', 14, '#34d399', 4, '口服降糖药子类'),
-(16, 'CLS_INSULIN',       '胰岛素',   14,   '#059669', 5, '胰岛素子类');
+(16, 'CLS_INSULIN',       '胰岛素',   14,   '#059669', 5, '胰岛素子类'),
+(17, 'CLS_HYPERTENSION',  '高血压类',   5,    '#f43f5e', 3, 'I10-I15 高血压类目（子类闭包根）'),
+(18, 'CLS_ANTIHYPERTENSIVE', '降压药', 7,   '#0ea5e9', 5, '抗高血压药总类（子类闭包根）'),
+(19, 'CLS_CCB',           '钙拮抗剂',   18,   '#38bdf8', 5, '二氢吡啶类钙通道阻滞剂（子类闭包）'),
+(20, 'CLS_ARB',           'ARB类降压药', 18,  '#0284c7', 6, '血管紧张素受体拮抗剂（子类闭包）'),
+(21, 'CLS_ACEI',          'ACEI类降压药', 18, '#0369a1', 7, '血管紧张素转换酶抑制剂（子类闭包）'),
+(22, 'CLS_STATIN',        '他汀类调脂药', 7,  '#14b8a6', 6, '他汀类调脂药类目（子类闭包）');
 
 -- ----------------------------------------------------------------------------
 -- 二、数据属性（值域知识）
@@ -68,7 +76,7 @@ INSERT INTO ont_rule (id, rule_code, rule_type, name_cn, config) VALUES
 (2, 'VALUE_RANGE',           'value_range',      '值域校验',
  '{"attributeCode":"ATTR_RESULT_VALUE","refLow":4.0,"refHigh":6.0,"action":"flag","outsidePolicy":"keep_and_risk","flagLevel":"warn"}'),
 (3, 'SUBCLASS_CLOSURE',      'subclass_closure', '子类闭包',
- '{"expandDownward":true,"maxDepth":3,"groupClasses":["CLS_PERSON_GROUP","CLS_ENTITY_GROUP","CLS_EVENT_GROUP"],"closureRoots":["CLS_PERSON","CLS_VISIT","CLS_DIAGNOSIS","CLS_LAB_RESULT","CLS_MEDICATION"]}');
+ '{"expandDownward":true,"maxDepth":3,"groupClasses":["CLS_PERSON_GROUP","CLS_ENTITY_GROUP","CLS_EVENT_GROUP"],"closureRoots":["CLS_PERSON","CLS_VISIT","CLS_DIAGNOSIS","CLS_LAB_RESULT","CLS_MEDICATION","CLS_DIABETES","CLS_HYPO_DRUG","CLS_HYPERTENSION","CLS_ANTIHYPERTENSIVE","CLS_CCB","CLS_STATIN"]}');
 
 -- ----------------------------------------------------------------------------
 -- 四、对象关系
@@ -335,41 +343,65 @@ INSERT INTO ont_instance (id, class_id, code, name_cn, remark) VALUES
 UPDATE ont_instance SET class_id = 13 WHERE id BETWEEN 1 AND 5;
 UPDATE ont_instance SET class_id = 15 WHERE id BETWEEN 81 AND 92;
 UPDATE ont_instance SET class_id = 16 WHERE id BETWEEN 93 AND 98;
+UPDATE ont_instance SET class_id = 17 WHERE id IN (17, 18);
+UPDATE ont_instance SET class_id = 19 WHERE id IN (99, 100);
+UPDATE ont_instance SET class_id = 20 WHERE id IN (101, 102, 103);
+UPDATE ont_instance SET class_id = 21 WHERE id IN (104, 105);
+UPDATE ont_instance SET class_id = 22 WHERE id IN (109, 110, 111);
 
 INSERT INTO ont_mapping (id, kind, ref_id, table_name, column_name, value_expr)
 SELECT 100 + i.id,
        'instance',
        i.id,
        CASE c.code
-           WHEN 'CLS_DISEASE'     THEN 'fact_diagnosis'
-           WHEN 'CLS_DIABETES'    THEN 'fact_diagnosis'
-           WHEN 'CLS_DRUG'        THEN 'fact_medication'
-           WHEN 'CLS_ORAL_HYPO'   THEN 'fact_medication'
-           WHEN 'CLS_INSULIN'     THEN 'fact_medication'
-           WHEN 'CLS_LAB_TEST'    THEN 'fact_lab_result'
-           WHEN 'CLS_DEPARTMENT'  THEN 'fact_visit'
+           WHEN 'CLS_DISEASE'          THEN 'fact_diagnosis'
+           WHEN 'CLS_DIABETES'         THEN 'fact_diagnosis'
+           WHEN 'CLS_HYPERTENSION'     THEN 'fact_diagnosis'
+           WHEN 'CLS_DRUG'             THEN 'fact_medication'
+           WHEN 'CLS_ORAL_HYPO'        THEN 'fact_medication'
+           WHEN 'CLS_INSULIN'          THEN 'fact_medication'
+           WHEN 'CLS_ANTIHYPERTENSIVE' THEN 'fact_medication'
+           WHEN 'CLS_CCB'              THEN 'fact_medication'
+           WHEN 'CLS_ARB'              THEN 'fact_medication'
+           WHEN 'CLS_ACEI'             THEN 'fact_medication'
+           WHEN 'CLS_STATIN'           THEN 'fact_medication'
+           WHEN 'CLS_LAB_TEST'         THEN 'fact_lab_result'
+           WHEN 'CLS_DEPARTMENT'       THEN 'fact_visit'
        END,
        CASE c.code
-           WHEN 'CLS_DISEASE'     THEN 'disease_code'
-           WHEN 'CLS_DIABETES'    THEN 'disease_code'
-           WHEN 'CLS_DRUG'        THEN 'drug_code'
-           WHEN 'CLS_ORAL_HYPO'   THEN 'drug_code'
-           WHEN 'CLS_INSULIN'     THEN 'drug_code'
-           WHEN 'CLS_LAB_TEST'    THEN 'test_code'
-           WHEN 'CLS_DEPARTMENT'  THEN 'dept_code'
+           WHEN 'CLS_DISEASE'          THEN 'disease_code'
+           WHEN 'CLS_DIABETES'         THEN 'disease_code'
+           WHEN 'CLS_HYPERTENSION'     THEN 'disease_code'
+           WHEN 'CLS_DRUG'             THEN 'drug_code'
+           WHEN 'CLS_ORAL_HYPO'        THEN 'drug_code'
+           WHEN 'CLS_INSULIN'          THEN 'drug_code'
+           WHEN 'CLS_ANTIHYPERTENSIVE' THEN 'drug_code'
+           WHEN 'CLS_CCB'              THEN 'drug_code'
+           WHEN 'CLS_ARB'              THEN 'drug_code'
+           WHEN 'CLS_ACEI'             THEN 'drug_code'
+           WHEN 'CLS_STATIN'           THEN 'drug_code'
+           WHEN 'CLS_LAB_TEST'         THEN 'test_code'
+           WHEN 'CLS_DEPARTMENT'       THEN 'dept_code'
        END,
        CONCAT(CASE c.code
-           WHEN 'CLS_DISEASE'     THEN '{t}.disease_code'
-           WHEN 'CLS_DIABETES'    THEN '{t}.disease_code'
-           WHEN 'CLS_DRUG'        THEN '{t}.drug_code'
-           WHEN 'CLS_ORAL_HYPO'   THEN '{t}.drug_code'
-           WHEN 'CLS_INSULIN'     THEN '{t}.drug_code'
-           WHEN 'CLS_LAB_TEST'    THEN '{t}.test_code'
-           WHEN 'CLS_DEPARTMENT'  THEN '{t}.dept_code'
+           WHEN 'CLS_DISEASE'          THEN '{t}.disease_code'
+           WHEN 'CLS_DIABETES'         THEN '{t}.disease_code'
+           WHEN 'CLS_HYPERTENSION'     THEN '{t}.disease_code'
+           WHEN 'CLS_DRUG'             THEN '{t}.drug_code'
+           WHEN 'CLS_ORAL_HYPO'        THEN '{t}.drug_code'
+           WHEN 'CLS_INSULIN'          THEN '{t}.drug_code'
+           WHEN 'CLS_ANTIHYPERTENSIVE' THEN '{t}.drug_code'
+           WHEN 'CLS_CCB'              THEN '{t}.drug_code'
+           WHEN 'CLS_ARB'              THEN '{t}.drug_code'
+           WHEN 'CLS_ACEI'             THEN '{t}.drug_code'
+           WHEN 'CLS_STATIN'           THEN '{t}.drug_code'
+           WHEN 'CLS_LAB_TEST'         THEN '{t}.test_code'
+           WHEN 'CLS_DEPARTMENT'       THEN '{t}.dept_code'
        END, ' = ''', i.code, '''')
 FROM ont_instance i
 JOIN ont_class c ON c.id = i.class_id
-WHERE c.code IN ('CLS_DISEASE', 'CLS_DIABETES', 'CLS_DRUG', 'CLS_ORAL_HYPO', 'CLS_INSULIN',
+WHERE c.code IN ('CLS_DISEASE', 'CLS_DIABETES', 'CLS_HYPERTENSION', 'CLS_DRUG', 'CLS_ORAL_HYPO', 'CLS_INSULIN',
+                 'CLS_ANTIHYPERTENSIVE', 'CLS_CCB', 'CLS_ARB', 'CLS_ACEI', 'CLS_STATIN',
                  'CLS_LAB_TEST', 'CLS_DEPARTMENT')
 ORDER BY i.id;
 
@@ -481,11 +513,126 @@ INSERT INTO ont_synonym (id, term, instance_id, class_id) VALUES
 (91, '糖尿病',     NULL, 13),
 (92, '降糖药',     NULL, 14),
 (93, '口服降糖药', NULL, 15),
-(94, '胰岛素',     NULL, 16);
+(94, '胰岛素',     NULL, 16),
+-- 新增心血管与降压类目同义词（子类闭包入口）
+(95, '抗高血压药', NULL, 18),
+(96, '降血压药',   NULL, 18),
+(97, '钙拮抗剂',   NULL, 19),
+(98, '钙通道阻滞剂', NULL, 19),
+(99, 'CCB',       NULL, 19),
+(100, 'ARB',      NULL, 20),
+(101, 'ACEI',     NULL, 21),
+(102, '他汀',     NULL, 22),
+(103, '他汀类',   NULL, 22),
+(104, '他汀类调脂药', NULL, 22),
+-- 疾病别名
+(105, '高血压症',           17, NULL),
+(106, '继发高血压',         18, NULL),
+(107, '心肌梗塞',           20, NULL),
+(108, '缺血性心肌病',       21, NULL),
+(109, '脑溢血',             27, NULL),
+(110, '出血性脑卒中',       27, NULL),
+(111, '脑梗塞',             26, NULL),
+(112, '脑中风',             26, NULL),
+(113, '支气管发炎',         35, NULL),
+(114, '支气管炎',           35, NULL),
+(115, '肺部感染',           34, NULL),
+(116, '非酒精性脂肪肝',     50, NULL),
+(117, '胆囊结石',           52, NULL),
+(118, '胆结石',             52, NULL),
+(119, '慢性胃炎',           44, NULL),
+(120, '胃部溃疡',           45, NULL),
+(121, '慢性肾病',           55, NULL),
+(122, '慢性肾衰竭',         55, NULL),
+(123, '肾结石病',           58, NULL),
+(124, '尿路感冒',           59, NULL),
+(125, '高尿酸关节炎',       79, NULL),
+(126, '骨质疏松',           80, NULL),
+-- 药品商品名与别名
+(127, '苯磺酸氨氯地平片',   99, NULL),
+(128, '压氏达',             99, NULL),
+(129, '安内真',             99, NULL),
+(130, '拜新同',             100, NULL),
+(131, '硝苯地平控释片',     100, NULL),
+(132, '心痛定',             100, NULL),
+(133, '氯沙坦钾片',         101, NULL),
+(134, '代文',               102, NULL),
+(135, '傲坦',               103, NULL),
+(136, '依那普利片',         104, NULL),
+(137, '雅施达',             105, NULL),
+(138, '美托洛尔缓释片',     106, NULL),
+(139, '酒石酸美托洛尔',     106, NULL),
+(140, '康忻',               107, NULL),
+(141, '阿乐',               109, NULL),
+(142, '阿托伐他汀钙片',     109, NULL),
+(143, '舒降之',             110, NULL),
+(144, '可定',               111, NULL),
+(145, '力平之',             112, NULL),
+(146, '波立维',             114, NULL),
+(147, '硫酸氢氯吡格雷',     114, NULL),
+(148, '异舒吉',             116, NULL),
+(149, '安体舒通',           119, NULL),
+(150, '普米克令舒',         121, NULL),
+(151, '信必可',             122, NULL),
+(152, '顺尔宁',             123, NULL),
+(153, '沐舒坦',             124, NULL),
+(154, '潘妥洛克',           126, NULL),
+(155, '耐信',               127, NULL),
+(156, '吗丁啉',             128, NULL),
+(157, '杜密克',             129, NULL),
+(158, '优思弗',             130, NULL),
+(159, '罗氏芬',             131, NULL),
+(160, '西力欣',             132, NULL),
+(161, '希舒美',             133, NULL),
+(162, '可乐必妥',           136, NULL),
+(163, '拜复乐',             137, NULL),
+(164, '灭滴灵',             138, NULL),
+(165, '别嘌呤醇',           140, NULL),
+-- 检验指标常用简称与别名
+(166, 'FBG',                142, NULL),
+(167, '空腹血糖值',         142, NULL),
+(168, '随机血糖值',         144, NULL),
+(169, '胰岛素水平',         145, NULL),
+(170, 'C肽',                146, NULL),
+(171, '血脂四项',           NULL, 6),
+(172, '胆固醇',             147, NULL),
+(173, '甘油三酯水平',       148, NULL),
+(174, '好胆固醇',           149, NULL),
+(175, '坏胆固醇',           150, NULL),
+(176, '谷丙转氨酶',         151, NULL),
+(177, 'ALT',                151, NULL),
+(178, '转氨酶',             151, NULL),
+(179, '谷草转氨酶',         152, NULL),
+(180, 'AST',                152, NULL),
+(181, 'γ-GGT',              153, NULL),
+(182, '谷氨酰转肽酶',       153, NULL),
+(183, '总胆红素水平',       154, NULL),
+(184, '直胆',               155, NULL),
+(185, '血清白蛋白',         156, NULL),
+(186, '尿素氮',             157, NULL),
+(187, 'BUN',                157, NULL),
+(188, '血清肌酐',           158, NULL),
+(189, '肾小球滤过率',       159, NULL),
+(190, 'eGFR',               159, NULL),
+(191, '尿酸',               160, NULL),
+(192, 'UA',                 160, NULL),
+(193, '尿微白蛋白',         161, NULL),
+(194, '血清钾',             162, NULL),
+(195, '血清钠',             163, NULL),
+(196, '血清钙',             164, NULL),
+(197, 'HGB',                165, NULL),
+(198, '血色素水平',         165, NULL),
+(199, 'WBC',                166, NULL),
+(200, '白血球',             166, NULL),
+(201, 'PLT',                167, NULL),
+(202, '血小板',             167, NULL),
+(203, 'TSH',                168, NULL),
+(204, 'FT3',                169, NULL),
+(205, 'FT4',                170, NULL);
 
 -- ----------------------------------------------------------------------------
 -- 九、自检（执行后应各返回一行；行数供人工核对）
--- 类 16 / 实例 182 / 同义词 94 / 关系 8 / 属性 13 / 映射 208 / 规则 3
+-- 类 22 / 实例 182 / 同义词 205 / 关系 8 / 属性 13 / 映射 208 / 规则 3
 -- ----------------------------------------------------------------------------
 
 SELECT (SELECT COUNT(*) FROM ont_class)     AS cls_cnt,

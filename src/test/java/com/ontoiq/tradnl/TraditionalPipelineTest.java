@@ -65,4 +65,45 @@ class TraditionalPipelineTest {
         assertEquals("12", result.getResult().getRows().get(0).get(0), "结果应来自唯一一次执行");
         verify(executor, times(1)).execute(anyString());
     }
+
+    @Test
+    void schemaPruningReducesTablesInPrompt() {
+        SafeQueryExecutor executor = mock(SafeQueryExecutor.class);
+        ResultTable table = new ResultTable();
+        table.setRowCount(0);
+        when(executor.execute(anyString())).thenReturn(table);
+
+        SchemaLoader schemaLoader = mock(SchemaLoader.class);
+        when(schemaLoader.businessTables()).thenReturn(List.of("dim_patient", "dim_department", "dim_disease"));
+        when(schemaLoader.loadSchemaColumns()).thenReturn(List.of());
+        when(schemaLoader.loadDdl(any())).thenReturn("CREATE TABLE dim_patient (id INT);");
+
+        SchemaLinker schemaLinker = mock(SchemaLinker.class);
+        SchemaLinker.LinkResult linkResult = new SchemaLinker.LinkResult();
+        linkResult.getMatches().add(new SchemaLinker.Match("患者", "dim_patient", "patient_id", "col"));
+        when(schemaLinker.link(anyString(), any())).thenReturn(linkResult);
+
+        JoinInferer joinInferer = mock(JoinInferer.class);
+        when(joinInferer.infer(any())).thenReturn(List.of());
+
+        LlmClient llmClient = mock(LlmClient.class);
+        when(llmClient.generate(anyString(), anyString())).thenReturn(
+                new LlmClient.GenerationResult("llm", "SELECT * FROM dim_patient", "SELECT * FROM dim_patient",
+                        "deepseek-flash", 100, 20, null));
+
+        MockLlmGenerator mockGen = mock(MockLlmGenerator.class);
+        SqlRiskLinter riskLinter = mock(SqlRiskLinter.class);
+        when(riskLinter.lint(anyString(), anyString())).thenReturn(List.of());
+
+        com.ontoiq.config.LlmProperties properties = new com.ontoiq.config.LlmProperties();
+        properties.setSchemaPruningEnabled(true);
+
+        TraditionalPipeline pipeline = new TraditionalPipeline(schemaLoader, schemaLinker, joinInferer,
+                llmClient, mockGen, executor, riskLinter, properties);
+
+        PipelineResult res = pipeline.answer("有多少患者", false);
+
+        assertEquals("llm", res.getMode());
+        verify(schemaLoader, times(1)).loadDdl(any());
+    }
 }

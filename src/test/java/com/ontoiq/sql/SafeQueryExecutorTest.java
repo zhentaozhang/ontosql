@@ -164,7 +164,7 @@ class SafeQueryExecutorTest {
         // 准备
         SafeQueryExecutor executor = executor();
         // 执行 + 断言：字符串内的 -- 与 # 不算注释，整体保留且不误触发
-        assertDoesNotThrow(() -> executor.validate("SELECT note FROM fact_order WHERE note = '临床--评估#备注'"),
+        assertDoesNotThrow(() -> executor.validate("SELECT department_name FROM dim_department WHERE department_name = '临床--评估#备注'"),
                 "字符串内的 -- / # 应原样保留，不应按注释剥离");
     }
 
@@ -228,4 +228,67 @@ class SafeQueryExecutorTest {
         org.junit.jupiter.api.Assertions.assertTrue(result.get(1).get(0).contains("仅允许"),
                 "错误说明应指明仅允许 SELECT 语句");
     }
+
+    @Test
+    void escapedSingleQuoteInsideLiteralIsAllowed() {
+        SafeQueryExecutor executor = executor();
+        assertDoesNotThrow(() -> executor.validate("SELECT 'abc\\'def' FROM dim_patient"),
+                "反斜杠转义单引号在字符串内应正确放行");
+        assertDoesNotThrow(() -> executor.validate("SELECT 'abc\\' -- not a comment' FROM dim_patient"),
+                "反斜杠转义单引号后的注释标记仍应在字符串内，不应误判");
+    }
+
+    @Test
+    void doubleQuotedLiteralIsAllowed() {
+        SafeQueryExecutor executor = executor();
+        assertDoesNotThrow(() -> executor.validate("SELECT \"hello world\" FROM dim_patient"),
+                "双引号包裹的字面量应正常放行");
+        assertDoesNotThrow(() -> executor.validate("SELECT \"into outfile\" FROM dim_patient"),
+                "双引号字面量内的关键字不应误触发禁用拦截");
+        assertDoesNotThrow(() -> executor.validate("SELECT \"test # not a comment\" FROM dim_patient"),
+                "双引号内的 # 符号不应被剥离为注释");
+    }
+
+    @Test
+    void unauthorizedTable_IsRejected() {
+        SafeQueryExecutor executor = executor();
+        // 尝试查询系统缓存表、本体元数据表、用户表等内部非业务表，必须被强制拦截
+        IllegalArgumentException ex1 = assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT * FROM llm_cache"),
+                "查询 llm_cache 系统内部表应被白名单拦截");
+        assertTrue(ex1.getMessage().contains("禁止访问非业务数据表") || ex1.getMessage().contains("llm_cache"));
+
+        IllegalArgumentException ex2 = assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT * FROM ont_class"),
+                "查询 ont_class 本体结构表应被白名单拦截");
+        assertTrue(ex2.getMessage().contains("禁止访问非业务数据表") || ex2.getMessage().contains("ont_class"));
+
+        IllegalArgumentException ex3 = assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT p.name, u.password FROM dim_patient p JOIN users u ON p.id = u.id"),
+                "通过 JOIN 访问未受信任表应被白名单拦截");
+        assertTrue(ex3.getMessage().contains("禁止访问非业务数据表") || ex3.getMessage().contains("users"));
+
+        // CTE 本地别名应豁免，但其引用的真实基表仍受白名单约束
+        assertDoesNotThrow(() -> executor.validate("WITH cte AS (SELECT patient_id FROM dim_patient) SELECT * FROM cte"),
+                "合法业务表的 CTE 局部别名应正常通过校验");
+        assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("WITH evil_cte AS (SELECT * FROM llm_cache) SELECT * FROM evil_cte"),
+                "CTE 内部引用非法表同样必须被白名单拦截");
+    }
+
+    @Test
+    void mysqlExecutableComment_IsRejected() {
+        SafeQueryExecutor executor = executor();
+        // MySQL /*! ... */ 可执行注释注入必须在最外层被直接拒绝
+        IllegalArgumentException ex1 = assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT * /*!50000 FROM dim_patient */"),
+                "包含 MySQL 特殊版本注释应被明确拦截");
+        assertTrue(ex1.getMessage().contains("可执行注释"));
+
+        IllegalArgumentException ex2 = assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT * /*! FROM dim_patient */"),
+                "包含 MySQL 可执行注释应被拦截");
+        assertTrue(ex2.getMessage().contains("可执行注释"));
+    }
 }
+

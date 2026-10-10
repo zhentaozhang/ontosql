@@ -9,15 +9,24 @@ import com.ontoiq.tradnl.TraditionalPipeline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 基准运行器：逐题运行两条管线，golden SQL 与被测 SQL 同跑、标量精确比对。
@@ -48,6 +57,9 @@ public class BenchmarkRunner {
                              String traditionalSql, String traditionalCount, boolean traditionalOk) {
     }
 
+    private final List<Question> cachedQuestions;
+    private final Map<Integer, String> goldenScalarCache = new ConcurrentHashMap<>();
+
     public BenchmarkRunner(OntologyPipeline ontologyPipeline, TraditionalPipeline traditionalPipeline,
                            SafeQueryExecutor safeQueryExecutor, JdbcTemplate jdbcTemplate,
                            ObjectMapper objectMapper) {
@@ -56,15 +68,33 @@ public class BenchmarkRunner {
         this.safeQueryExecutor = safeQueryExecutor;
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.cachedQuestions = readQuestionsFromClasspath();
     }
 
-    public List<Question> loadQuestions() {
+    private List<Question> readQuestionsFromClasspath() {
         try (InputStream in = new ClassPathResource(QUESTIONS_LOCATION).getInputStream()) {
-            return objectMapper.readValue(in, new TypeReference<List<Question>>() {
-            });
+            return Collections.unmodifiableList(objectMapper.readValue(in, new TypeReference<List<Question>>() {
+            }));
         } catch (Exception e) {
             throw new IllegalStateException("读取基准题库失败: " + e.getMessage(), e);
         }
+    }
+
+    public List<Question> loadQuestions() {
+        return cachedQuestions;
+    }
+
+    /** 读取或计算黄金 SQL 标量（业务表为只读演示库，标量结果恒定，缓存避免重复全表扫描） */
+    public String goldenScalar(Question q) {
+        String cached = goldenScalarCache.get(q.questionNo());
+        if (cached != null) {
+            return cached;
+        }
+        String val = safeQueryExecutor.scalar(q.goldenSql());
+        if (val != null) {
+            goldenScalarCache.put(q.questionNo(), val);
+        }
+        return val;
     }
 
     /** 运行基准；forceMock=true 传统侧强制 Mock（秒级完成） */
@@ -80,7 +110,7 @@ public class BenchmarkRunner {
             ontologyElapsed += ontology.getTotalElapsedMs() == null ? 0L : ontology.getTotalElapsedMs();
             traditionalElapsed += traditional.getTotalElapsedMs() == null ? 0L : traditional.getTotalElapsedMs();
 
-            String golden = safeQueryExecutor.scalar(q.goldenSql());
+            String golden = goldenScalar(q);
             String ontologyCount = scalarOf(ontology);
             String traditionalCount = scalarOf(traditional);
             items.add(new ItemResult(q.questionNo(), q.category(), q.question(), golden,
@@ -107,7 +137,7 @@ public class BenchmarkRunner {
         List<Integer> failed = new ArrayList<>(questions.size());
         for (Question q : questions) {
             PipelineResult ontology = ontologyPipeline.answer(q.question());
-            String golden = safeQueryExecutor.scalar(q.goldenSql());
+            String golden = goldenScalar(q);
             String actual = scalarOf(ontology);
             if (!sameScalar(golden, actual)) {
                 failed.add(q.questionNo());
@@ -208,30 +238,57 @@ public class BenchmarkRunner {
         return Math.round(part * 100.0 / total);
     }
 
-    /** 落库并返回 run_id */
-    private Long persist(Map<String, Object> summary, List<ItemResult> items) {
+    /** 落库并返回 run_id（事务保证汇总与全部明细原子写入） */
+    @Transactional
+    public Long persist(Map<String, Object> summary, List<ItemResult> items) {
         String runMode = String.valueOf(summary.get("runMode"));
-        jdbcTemplate.update(
-                "INSERT INTO benchmark_run (run_mode, total_count, ontology_correct, traditional_correct,"
-                        + " ontology_elapsed_ms, traditional_elapsed_ms) VALUES (?, ?, ?, ?, ?, ?)",
-                runMode, summary.get("totalCount"), summary.get("ontologyCorrect"),
-                summary.get("traditionalCorrect"), summary.get("ontologyElapsedMs"),
-                summary.get("traditionalElapsedMs"));
-        Long runId = jdbcTemplate.queryForObject(
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement(
+                    "INSERT INTO benchmark_run (run_mode, total_count, ontology_correct, traditional_correct,"
+                            + " ontology_elapsed_ms, traditional_elapsed_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, runMode);
+            ps.setObject(2, summary.get("totalCount"));
+            ps.setObject(3, summary.get("ontologyCorrect"));
+            ps.setObject(4, summary.get("traditionalCorrect"));
+            ps.setObject(5, summary.get("ontologyElapsedMs"));
+            ps.setObject(6, summary.get("traditionalElapsedMs"));
+            return ps;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        Long runId = key != null ? key.longValue() : jdbcTemplate.queryForObject(
                 "SELECT MAX(id) FROM benchmark_run WHERE run_mode = ?", Long.class, runMode);
-        for (ItemResult item : items) {
-            jdbcTemplate.update(
-                    "INSERT INTO benchmark_item (run_id, question_no, category, question, golden_count,"
-                            + " ontology_sql, ontology_count, ontology_ok, traditional_sql, traditional_count,"
-                            + " traditional_ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    runId, item.questionNo(), item.category(), item.question(), item.goldenCount(),
-                    item.ontologySql(), item.ontologyCount(), item.ontologyOk() ? 1 : 0,
-                    item.traditionalSql(), item.traditionalCount(), item.traditionalOk() ? 1 : 0);
-        }
+
+        String itemSql = "INSERT INTO benchmark_item (run_id, question_no, category, question, golden_count,"
+                + " ontology_sql, ontology_count, ontology_ok, traditional_sql, traditional_count,"
+                + " traditional_ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        jdbcTemplate.batchUpdate(itemSql, new BatchPreparedStatementSetter() {
+            @Override
+            public void setValues(PreparedStatement ps, int i) throws SQLException {
+                ItemResult item = items.get(i);
+                ps.setLong(1, runId);
+                ps.setInt(2, item.questionNo());
+                ps.setString(3, item.category());
+                ps.setString(4, item.question());
+                ps.setString(5, item.goldenCount());
+                ps.setString(6, item.ontologySql());
+                ps.setString(7, item.ontologyCount());
+                ps.setInt(8, item.ontologyOk() ? 1 : 0);
+                ps.setString(9, item.traditionalSql());
+                ps.setString(10, item.traditionalCount());
+                ps.setInt(11, item.traditionalOk() ? 1 : 0);
+            }
+
+            @Override
+            public int getBatchSize() {
+                return items.size();
+            }
+        });
         return runId;
     }
 
-    /** 查询最近一次运行（无则 null） */
+    /** 查询最近一次运行（无则 null，若明细条数与总数不一致则标记 incomplete） */
     public Map<String, Object> latest() {
         List<Map<String, Object>> runs = jdbcTemplate.queryForList(
                 "SELECT id, run_mode, total_count, ontology_correct, traditional_correct,"
@@ -242,6 +299,7 @@ public class BenchmarkRunner {
         }
         Map<String, Object> run = runs.get(0);
         Long runId = ((Number) run.get("id")).longValue();
+        int expectedTotal = ((Number) run.get("total_count")).intValue();
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT question_no, category, question, golden_count, ontology_sql, ontology_count,"
                         + " ontology_ok, traditional_sql, traditional_count, traditional_ok"
@@ -266,6 +324,11 @@ public class BenchmarkRunner {
                 ontologyCorrect, traditionalCorrect,
                 ((Number) run.get("ontology_elapsed_ms")).longValue(),
                 ((Number) run.get("traditional_elapsed_ms")).longValue());
+        if (items.size() != expectedTotal) {
+            log.warn("基准运行 runId={} 明细条数不匹配: 期望 {} 条，实际 {} 条，已标记为不完整结果",
+                    runId, expectedTotal, items.size());
+            summary.put("incomplete", true);
+        }
         log.info("读取最近基准 runId={}, 本体 {}/{}, 传统 {}/{}", runId, ontologyCorrect, items.size(),
                 traditionalCorrect, items.size());
         return summary;

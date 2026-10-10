@@ -1,8 +1,8 @@
 package com.ontoiq.ontology;
 
 import com.ontoiq.support.PipelineResult;
+import com.ontoiq.testsupport.MySqlContainerBase;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@EnabledIf("com.ontoiq.testsupport.DbAvailability#reachable")
 @SpringBootTest
 @TestPropertySource(properties = {
         "ontoiq.security.users[0].username=admin",
@@ -23,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "ontoiq.llm.enabled=false"
 })
 @DisplayName("平均年龄等聚集意图扩展端到端集成测试")
-class AvgAggregationIT {
+class AvgAggregationIT extends MySqlContainerBase {
 
     @Autowired
     private OntologyPipeline ontologyPipeline;

@@ -355,11 +355,16 @@ public class OntologyModel {
 
     /** 本体实例 */
     public static class OntInstance {
+        private static final java.util.regex.Pattern REF_RANGE_PATTERN =
+                java.util.regex.Pattern.compile("参考\\s*([0-9.]+)\\s*[-~～]\\s*([0-9.]+)");
+
         private final Long id;
         private final String code;
         private final String classCode;
         private final String nameCn;
         private final String remark;
+        private final BigDecimal refLow;
+        private final BigDecimal refHigh;
 
         OntInstance(Long id, String code, String classCode, String nameCn, String remark) {
             this.id = id;
@@ -367,6 +372,20 @@ public class OntologyModel {
             this.classCode = classCode;
             this.nameCn = nameCn;
             this.remark = remark;
+            BigDecimal low = null;
+            BigDecimal high = null;
+            if (remark != null) {
+                java.util.regex.Matcher m = REF_RANGE_PATTERN.matcher(remark);
+                if (m.find()) {
+                    try {
+                        low = new BigDecimal(m.group(1));
+                        high = new BigDecimal(m.group(2));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            this.refLow = low;
+            this.refHigh = high;
         }
 
         public Long getId() { return id; }
@@ -374,6 +393,9 @@ public class OntologyModel {
         public String getClassCode() { return classCode; }
         public String getNameCn() { return nameCn; }
         public String getRemark() { return remark; }
+        public BigDecimal getRefLow() { return refLow; }
+        public BigDecimal getRefHigh() { return refHigh; }
+        public boolean hasReferenceRange() { return refLow != null && refHigh != null; }
 
         @Override
         public String toString() {

@@ -1,5 +1,9 @@
 package com.ontoiq.llm;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.stats.CacheStats;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -7,21 +11,37 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Optional;
 
 /**
- * LLM 响应缓存（llm_cache 表）。缓存键 = SHA256(model + '|' + question + '|' + SHA256(ddl))。
- * 相同模型、相同问题、相同表结构直接复用历史响应，保证演示可复现。
- *
+ * LLM 响应双级缓存（L1 本地 Caffeine + L2 数据库 llm_cache 表）。
+ * 缓存键 = SHA256(model + '|' + question + '|' + SHA256(ddl))。
+ * 相同模型、相同问题、相同表结构优先命中内存缓存（< 0.1ms），未命中则击穿至数据库（~2ms），
+ * 保证演示可复现且并发性能极致提升。
  */
 @Component
 public class LlmCache {
 
     private final JdbcTemplate jdbcTemplate;
+    private final com.ontoiq.metrics.OntoIqMetrics metrics;
+
+    /** L1 本地内存高速缓存：最大 10,000 条，过期时间 1 小时 */
+    private final Cache<String, Entry> l1Cache = Caffeine.newBuilder()
+            .maximumSize(10_000)
+            .expireAfterWrite(Duration.ofHours(1))
+            .recordStats()
+            .build();
 
     public LlmCache(JdbcTemplate jdbcTemplate) {
+        this(jdbcTemplate, null);
+    }
+
+    @Autowired
+    public LlmCache(JdbcTemplate jdbcTemplate, com.ontoiq.metrics.OntoIqMetrics metrics) {
         this.jdbcTemplate = jdbcTemplate;
+        this.metrics = metrics;
     }
 
     /** 缓存条目 */
@@ -74,9 +94,23 @@ public class LlmCache {
     }
 
     public Optional<Entry> find(String cacheKey) {
-        return jdbcTemplate.query(
+        Entry cached = l1Cache.getIfPresent(cacheKey);
+        if (cached != null) {
+            if (metrics != null) {
+                metrics.recordCacheHit("l1");
+            }
+            return Optional.of(cached);
+        }
+        Optional<Entry> dbEntry = jdbcTemplate.query(
                 "SELECT response_text, sql_text FROM llm_cache WHERE cache_key = ?",
                 (rs, rowNum) -> new Entry(rs.getString(1), rs.getString(2)), cacheKey).stream().findFirst();
+        dbEntry.ifPresent(entry -> {
+            l1Cache.put(cacheKey, entry);
+            if (metrics != null) {
+                metrics.recordCacheHit("l2");
+            }
+        });
+        return dbEntry;
     }
 
     public void save(String cacheKey, String model, String question, Integer promptTokens,
@@ -85,17 +119,18 @@ public class LlmCache {
                 "SELECT COUNT(*) FROM llm_cache WHERE cache_key = ?", Integer.class, cacheKey);
         if (existing != null && existing > 0) {
             updateEntry(cacheKey, model, question, promptTokens, completionTokens, responseText, sqlText);
-            return;
+        } else {
+            try {
+                jdbcTemplate.update(
+                        "INSERT INTO llm_cache (cache_key, model, question, prompt_tokens, completion_tokens,"
+                                + " response_text, sql_text) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        cacheKey, model, question, promptTokens, completionTokens, responseText, sqlText);
+            } catch (DataIntegrityViolationException e) {
+                // 并发写入相同 cacheKey 时唯一键冲突，安全降级为更新现有记录
+                updateEntry(cacheKey, model, question, promptTokens, completionTokens, responseText, sqlText);
+            }
         }
-        try {
-            jdbcTemplate.update(
-                    "INSERT INTO llm_cache (cache_key, model, question, prompt_tokens, completion_tokens,"
-                            + " response_text, sql_text) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    cacheKey, model, question, promptTokens, completionTokens, responseText, sqlText);
-        } catch (DataIntegrityViolationException e) {
-            // 并发写入相同 cacheKey 时唯一键冲突，安全降级为更新现有记录
-            updateEntry(cacheKey, model, question, promptTokens, completionTokens, responseText, sqlText);
-        }
+        l1Cache.put(cacheKey, new Entry(responseText, sqlText));
     }
 
     private void updateEntry(String cacheKey, String model, String question, Integer promptTokens,
@@ -113,7 +148,13 @@ public class LlmCache {
 
     /** 清空缓存，返回清除条数 */
     public Integer clear() {
+        l1Cache.invalidateAll();
         return jdbcTemplate.update("DELETE FROM llm_cache");
+    }
+
+    /** 返回 L1 内存缓存命中统计数据 */
+    public CacheStats l1CacheStats() {
+        return l1Cache.stats();
     }
 
     /** SHA256 十六进制 */

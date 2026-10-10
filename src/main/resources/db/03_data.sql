@@ -14,6 +14,8 @@
 
 USE ontoiq;
 
+SET NAMES utf8mb4;
+
 TRUNCATE TABLE dim_department;
 TRUNCATE TABLE dim_disease;
 TRUNCATE TABLE dim_drug;
@@ -48,14 +50,14 @@ SELECT i.id, i.code, i.name_cn,
            WHEN 'M' THEN 'M00-M99 肌肉骨骼系统和结缔组织疾病'
        END
 FROM ont_instance i JOIN ont_class c ON c.id = i.class_id
-WHERE c.code IN ('CLS_DISEASE', 'CLS_DIABETES')
+WHERE c.code IN ('CLS_DISEASE', 'CLS_DIABETES', 'CLS_HYPERTENSION')
 ORDER BY i.id;
 
 -- 药理分类来自 ont_instance.remark（02 种子中已按药品写入）
 INSERT INTO dim_drug (id, drug_code, drug_name, drug_category)
 SELECT i.id, i.code, i.name_cn, i.remark
 FROM ont_instance i JOIN ont_class c ON c.id = i.class_id
-WHERE c.code IN ('CLS_DRUG', 'CLS_ORAL_HYPO', 'CLS_INSULIN')
+WHERE c.code IN ('CLS_DRUG', 'CLS_ORAL_HYPO', 'CLS_INSULIN', 'CLS_ANTIHYPERTENSIVE', 'CLS_CCB', 'CLS_ARB', 'CLS_ACEI', 'CLS_STATIN')
 ORDER BY i.id;
 
 -- 检验项目维度（参考范围等数值仅此处维护，id 与 ont_instance 一致）
@@ -130,9 +132,10 @@ WHERE n <= 40000;
 
 -- 4.1 E11 诊断 2000 行：disease_name 按 k%4 散布，仅 '2型糖尿病' 可被 LIKE '%2型糖尿病%' 命中；
 --     诊断日期 CURDATE()-(patient_id%40)，即偏移 0/10/20/30 天。
+--     visit_id 必须为该患者（patient_id=10*k）在 fact_visit 中的真实就诊编号（13 模 20000 逆元 3077）。
 INSERT INTO fact_diagnosis (patient_id, visit_id, disease_code, disease_name, diagnosis_type, diagnosis_date)
 SELECT 10 * k,
-       (k * 7 % 40000) + 1,
+       CASE WHEN (10 * k - 1) * 3077 % 20000 = 0 THEN 20000 ELSE (10 * k - 1) * 3077 % 20000 END + IF(k % 2 = 1, 20000, 0),
        'E11',
        ELT(1 + (k % 4), '2型糖尿病', '糖尿病II型', 'II型糖尿病', 'diabetes mellitus type 2'),
        '主要',
@@ -144,7 +147,7 @@ WHERE k <= 2000;
 -- 4.2 HbA1c 检验 2000 行：test_name 按 (k*2)%3 散布三种写法；值 6.5+(k%30)/10，DECIMAL 两位。
 INSERT INTO fact_lab_result (patient_id, visit_id, test_code, test_name, result_value, unit, is_abnormal, ref_low, ref_high, test_date)
 SELECT 10 * k,
-       (k * 11 % 40000) + 1,
+       CASE WHEN (10 * k - 1) * 3077 % 20000 = 0 THEN 20000 ELSE (10 * k - 1) * 3077 % 20000 END + IF(k % 3 = 1, 20000, 0),
        'LAB_HBA1C',
        ELT(1 + (k * 2 % 3), '糖化血红蛋白', 'HbA1c', 'HbA1c%'),
        ROUND(6.5 + (k % 30) / 10, 2),
@@ -161,7 +164,7 @@ WHERE k <= 2000;
 --     '盐酸二甲双胍片' 可被 LIKE '%二甲双胍%' 命中，'格华止' 漏配。
 INSERT INTO fact_medication (patient_id, visit_id, drug_code, drug_name, dosage, unit, frequency, prescribe_date)
 SELECT 10 * k,
-       (k * 13 % 40000) + 1,
+       CASE WHEN (10 * k - 1) * 3077 % 20000 = 0 THEN 20000 ELSE (10 * k - 1) * 3077 % 20000 END + IF((k DIV 3) % 2 = 1, 20000, 0),
        'D_METFORMIN',
        ELT(1 + (k DIV 3 % 3), '二甲双胍', '格华止', '盐酸二甲双胍片'),
        500 + 250 * (k DIV 3 % 2),
@@ -177,58 +180,64 @@ WHERE k <= 2000 AND k % 3 = 0;
 -- 通用段刻意避开 E11 / LAB_HBA1C / D_METFORMIN（由队列段独占），保证核心问题计数确定。
 -- ----------------------------------------------------------------------------
 
--- 5.1 常规诊断 58000 行（跳过 id=2 的 E11；disease_name 恒为标准名）
+-- 5.1 常规诊断 58000 行（跳过 id=2 的 E11；disease_name 恒为标准名；visit_id 严格挂靠对应患者）
 INSERT INTO fact_diagnosis (patient_id, visit_id, disease_code, disease_name, diagnosis_type, diagnosis_date)
-SELECT ((n * 7 % 20000) + (n DIV 20000) * 3) % 20000 + 1,
-       (n * 11 % 40000) + 1,
+SELECT t.pid,
+       CASE WHEN (t.pid - 1) * 3077 % 20000 = 0 THEN 20000 ELSE (t.pid - 1) * 3077 % 20000 END + IF(t.n % 2 = 1, 20000, 0),
        dd.disease_code,
        dd.disease_name,
-       ELT(1 + (n % 5), '主要', '主要', '主要', '并发', '可疑'),
-       CURDATE() - INTERVAL (n % 400) DAY
-FROM (SELECT a.d * 10000 + b.d * 1000 + c.d * 100 + e.d * 10 + f.d + 1 AS n
-      FROM (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS a CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS b CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS c
-           CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS e CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS f) t
+       ELT(1 + (t.n % 5), '主要', '主要', '主要', '并发', '可疑'),
+       CURDATE() - INTERVAL (t.n % 400) DAY
+FROM (SELECT ((n * 7 % 20000) + (n DIV 20000) * 3) % 20000 + 1 AS pid,
+             n
+      FROM (SELECT a.d * 10000 + b.d * 1000 + c.d * 100 + e.d * 10 + f.d + 1 AS n
+            FROM (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS a CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS b CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS c
+                 CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS e CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS f) digits
+      WHERE n <= 58000) t
 JOIN dim_disease dd
-  ON dd.id = CASE WHEN 1 + ((n * 31 + (n * 7 % 20000) DIV 61) % 79) < 2
-                  THEN 1 + ((n * 31 + (n * 7 % 20000) DIV 61) % 79)
-                  ELSE 2 + ((n * 31 + (n * 7 % 20000) DIV 61) % 79) END
-WHERE n <= 58000;
+  ON dd.id = CASE WHEN 1 + ((t.n * 31 + (t.n * 7 % 20000) DIV 61) % 79) < 2
+                  THEN 1 + ((t.n * 31 + (t.n * 7 % 20000) DIV 61) % 79)
+                  ELSE 2 + ((t.n * 31 + (t.n * 7 % 20000) DIV 61) % 79) END;
 
--- 5.2 常规检验 118000 行（跳过 id=141 的 LAB_HBA1C；结果值由参考范围派生，约两成异常）
+-- 5.2 常规检验 118000 行（跳过 id=141 的 LAB_HBA1C；结果值由参考范围派生，约两成异常；visit_id 严格挂靠对应患者）
 INSERT INTO fact_lab_result (patient_id, visit_id, test_code, test_name, result_value, unit, is_abnormal, ref_low, ref_high, test_date)
-SELECT ((n * 7 % 20000) + (n DIV 20000) * 11) % 20000 + 1,
-       (n * 11 % 40000) + 1,
+SELECT t.pid,
+       CASE WHEN (t.pid - 1) * 3077 % 20000 = 0 THEN 20000 ELSE (t.pid - 1) * 3077 % 20000 END + IF(t.n % 2 = 1, 20000, 0),
        dlt.test_code,
        dlt.test_name,
-       ROUND(dlt.ref_low + (n * 13 % 100) / 100 * (dlt.ref_high - dlt.ref_low + 2), 2),
+       ROUND(dlt.ref_low + (t.n * 13 % 100) / 100 * (dlt.ref_high - dlt.ref_low + 2), 2),
        dlt.unit,
-       IF(ROUND(dlt.ref_low + (n * 13 % 100) / 100 * (dlt.ref_high - dlt.ref_low + 2), 2) > dlt.ref_high, 1, 0),
+       IF(ROUND(dlt.ref_low + (t.n * 13 % 100) / 100 * (dlt.ref_high - dlt.ref_low + 2), 2) > dlt.ref_high, 1, 0),
        dlt.ref_low,
        dlt.ref_high,
-       CURDATE() - INTERVAL (n % 400) DAY
-FROM (SELECT a.d * 100000 + b.d * 10000 + c.d * 1000 + e.d * 100 + f.d * 10 + g.d + 1 AS n
-      FROM (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS a CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS b CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS c CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS e
-           CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS f CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS g) t
+       CURDATE() - INTERVAL (t.n % 400) DAY
+FROM (SELECT ((n * 7 % 20000) + (n DIV 20000) * 11) % 20000 + 1 AS pid,
+             n
+      FROM (SELECT a.d * 100000 + b.d * 10000 + c.d * 1000 + e.d * 100 + f.d * 10 + g.d + 1 AS n
+            FROM (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS a CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS b CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS c CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS e
+                 CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS f CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS g) digits
+      WHERE n <= 118000) t
 JOIN dim_lab_test dlt
-  ON dlt.id = 141 + 1 + ((n * 37 + (n * 7 % 20000) DIV 53) % 29)
-WHERE n <= 118000;
+  ON dlt.id = 141 + 1 + ((t.n * 37 + (t.n * 7 % 20000) DIV 53) % 29);
 
--- 5.3 常规用药 89334 行（跳过 id=81 的 D_METFORMIN；胰岛素剂量单位 IU）
+-- 5.3 常规用药 89334 行（跳过 id=81 的 D_METFORMIN；胰岛素剂量单位 IU；visit_id 严格挂靠对应患者）
 INSERT INTO fact_medication (patient_id, visit_id, drug_code, drug_name, dosage, unit, frequency, prescribe_date)
-SELECT ((n * 7 % 20000) + (n DIV 20000) * 17) % 20000 + 1,
-       (n * 11 % 40000) + 1,
+SELECT t.pid,
+       CASE WHEN (t.pid - 1) * 3077 % 20000 = 0 THEN 20000 ELSE (t.pid - 1) * 3077 % 20000 END + IF(t.n % 2 = 1, 20000, 0),
        dd.drug_code,
        dd.drug_name,
-       CASE WHEN dd.drug_code LIKE 'D_INSULIN%' THEN 10 + (n % 4) * 6 ELSE 50 * (1 + n % 4) END,
+       CASE WHEN dd.drug_code LIKE 'D_INSULIN%' THEN 10 + (t.n % 4) * 6 ELSE 50 * (1 + t.n % 4) END,
        CASE WHEN dd.drug_code LIKE 'D_INSULIN%' THEN 'IU' ELSE 'mg' END,
-       ELT(1 + (n % 3), 'qd', 'bid', 'tid'),
-       CURDATE() - INTERVAL (n % 400) DAY
-FROM (SELECT a.d * 100000 + b.d * 10000 + c.d * 1000 + e.d * 100 + f.d * 10 + g.d + 1 AS n
-      FROM (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS a CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS b CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS c CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS e
-           CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS f CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS g) t
+       ELT(1 + (t.n % 3), 'qd', 'bid', 'tid'),
+       CURDATE() - INTERVAL (t.n % 400) DAY
+FROM (SELECT ((n * 7 % 20000) + (n DIV 20000) * 17) % 20000 + 1 AS pid,
+             n
+      FROM (SELECT a.d * 100000 + b.d * 10000 + c.d * 1000 + e.d * 100 + f.d * 10 + g.d + 1 AS n
+            FROM (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS a CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS b CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS c CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS e
+                 CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS f CROSS JOIN (SELECT 0 AS d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS g) digits
+      WHERE n <= 89334) t
 JOIN dim_drug dd
-  ON dd.id = 81 + 1 + ((n * 37 + (n * 7 % 20000) DIV 47) % 59)
-WHERE n <= 89334;
+  ON dd.id = 81 + 1 + ((t.n * 37 + (t.n * 7 % 20000) DIV 47) % 59);
 
 -- ----------------------------------------------------------------------------
 -- 六、行数自检（应输出 12 / 80 / 60 / 30 / 20000 / 40000 / 60000 / 120000 / 90000）
@@ -243,3 +252,8 @@ SELECT (SELECT COUNT(*) FROM dim_department) AS dept_cnt,
        (SELECT COUNT(*) FROM fact_diagnosis) AS diagnosis_cnt,
        (SELECT COUNT(*) FROM fact_lab_result) AS lab_result_cnt,
        (SELECT COUNT(*) FROM fact_medication) AS medication_cnt;
+
+-- 一致性自检：结果应全部为 0（就诊与患者必须严格一致）
+SELECT (SELECT COUNT(*) FROM fact_diagnosis d JOIN fact_visit v ON d.visit_id = v.visit_id WHERE d.patient_id != v.patient_id) AS diag_mismatch,
+       (SELECT COUNT(*) FROM fact_lab_result l JOIN fact_visit v ON l.visit_id = v.visit_id WHERE l.patient_id != v.patient_id) AS lab_mismatch,
+       (SELECT COUNT(*) FROM fact_medication m JOIN fact_visit v ON m.visit_id = v.visit_id WHERE m.patient_id != v.patient_id) AS med_mismatch;

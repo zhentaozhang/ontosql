@@ -13,6 +13,7 @@ public final class OpsError {
     public static final String NOTHING_TO_REVERT = "A0410";
     public static final String VALUE_EXPR = "B0501";
     public static final String RELOAD_FAILED = "B0502";
+    public static final String VALIDATION_FAILED = "B0504";
 
     private OpsError() {
     }

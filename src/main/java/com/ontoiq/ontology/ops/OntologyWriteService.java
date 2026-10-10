@@ -7,6 +7,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -153,7 +156,7 @@ public class OntologyWriteService {
         jdbc.update("DELETE FROM ont_instance WHERE id = ?", id);
         audit(changeset, OP_DELETE, KIND_INSTANCE, code,
                 instanceImage(classCode, code, String.valueOf(row.get("name_cn")),
-                        String.valueOf(row.get("remark"))), null);
+                        row.get("remark")), null);
         log.info("删除实例 {} 及 {} 同义词 {} 映射，changeset={}", code, synonyms.size(),
                 mappings.size(), changeset);
         return changeset;
@@ -180,7 +183,7 @@ public class OntologyWriteService {
         return changeset;
     }
 
-    /** 删同义词：类级（种子）拦截，实例级放行。 */
+    /** 删同义词：类级（种子）拦截；核心保护实例拦截，其余实例级放行。 */
     @Transactional
     public Long removeSynonym(String rawTerm) {
         requireText(rawTerm, "term 不能为空");
@@ -197,6 +200,7 @@ public class OntologyWriteService {
         Long instanceId = ((Number) row.get("instance_id")).longValue();
         String instanceCode = jdbc.queryForObject(
                 "SELECT code FROM ont_instance WHERE id = ?", String.class, instanceId);
+        assertNotProtected(instanceCode);
         long changeset = nextChangesetId();
         jdbc.update("DELETE FROM ont_synonym WHERE id = ?", ((Number) row.get("id")).longValue());
         audit(changeset, OP_DELETE, KIND_SYNONYM, term, synonymImage(term, instanceCode), null);
@@ -353,7 +357,7 @@ public class OntologyWriteService {
             Long classId = classIdByCode(String.valueOf(before.get("classCode")));
             jdbc.update("INSERT INTO ont_instance (class_id, code, name_cn, remark) VALUES (?, ?, ?, ?)",
                     classId, String.valueOf(before.get("code")), String.valueOf(before.get("nameCn")),
-                    before.get("remark") == null ? null : String.valueOf(before.get("remark")));
+                    (before.get("remark") == null || "null".equals(before.get("remark"))) ? null : String.valueOf(before.get("remark")));
         }
     }
 
@@ -369,7 +373,7 @@ public class OntologyWriteService {
             Long instanceId = instanceIdOrThrow(targetCode);
             jdbc.update("UPDATE ont_instance SET name_cn = ?, remark = ? WHERE id = ?",
                     String.valueOf(before.get("nameCn")),
-                    before.get("remark") == null ? null : String.valueOf(before.get("remark")), instanceId);
+                    (before.get("remark") == null || "null".equals(before.get("remark"))) ? null : String.valueOf(before.get("remark")), instanceId);
         }
     }
 
@@ -454,10 +458,23 @@ public class OntologyWriteService {
         }
     }
 
+    /**
+     * 分配下一个变更集编号：MAX+1 并 FOR UPDATE。
+     * 单实例部署下由 {@link OntologyAdminService} 的 opsLock 串行化，保证唯一；
+     * 该行锁对空表不生效，多写实例并发时会分配重复编号，暂仅支持单实例运维。
+     */
     private long nextChangesetId() {
-        Long max = jdbc.queryForObject("SELECT COALESCE(MAX(changeset_id), 0) + 1 FROM ont_change_log",
+        Long max = jdbc.queryForObject("SELECT COALESCE(MAX(changeset_id), 0) + 1 FROM ont_change_log FOR UPDATE",
                 Long.class);
         return max == null ? 1L : max.longValue();
+    }
+
+    private String currentOperator() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
+            return auth.getName();
+        }
+        return OPERATOR_LOCAL;
     }
 
     private void audit(long changesetId, String opType, String targetKind, String targetCode,
@@ -470,7 +487,7 @@ public class OntologyWriteService {
         jdbc.update("INSERT INTO ont_change_log (changeset_id, op_type, target_kind, target_code,"
                         + " before_json, after_json, is_revert, operator) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 changesetId, opType, targetKind, targetCode, auditSerializer.toJson(before),
-                auditSerializer.toJson(after), Integer.valueOf(isRevert ? 1 : 0), OPERATOR_LOCAL);
+                auditSerializer.toJson(after), Integer.valueOf(isRevert ? 1 : 0), currentOperator());
     }
 
     private Map<String, Object> instanceRow(Long id) {

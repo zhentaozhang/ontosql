@@ -111,4 +111,23 @@ class LlmClientTest {
         assertTrue(result.getFallbackReason().contains("LLM 调用失败已重试"),
                 "应说明重试耗尽原因: " + result.getFallbackReason());
     }
+
+    @Test
+    @DisplayName("当熔断器处于 OPEN 状态时快速失败降级为 Mock 且不触发远程请求")
+    void generate_WhenCircuitBreakerOpen_FastFailsWithMock() {
+        when(cache.find(anyString())).thenReturn(Optional.empty());
+        when(mockGenerator.generateContent(anyString()))
+                .thenReturn("SELECT COUNT(*) FROM dim_patient");
+
+        LlmCircuitBreaker circuitBreaker = mock(LlmCircuitBreaker.class);
+        when(circuitBreaker.allowRequest()).thenReturn(false);
+
+        LlmClient client = new LlmClient(properties, cache, mockGenerator, objectMapper, circuitBreaker);
+        LlmClient.GenerationResult result = client.generate("有多少患者", "CREATE TABLE dim_patient...");
+
+        assertEquals("mock", result.getMode());
+        assertNotNull(result.getFallbackReason());
+        assertTrue(result.getFallbackReason().contains("熔断器处于 OPEN 状态"),
+                "应包含熔断快速失败说明: " + result.getFallbackReason());
+    }
 }

@@ -9,3 +9,6 @@ local.yml
 .codegraph/
 .workbuddy-ai/
 .github-token
+org/
+META-INF/
+*.class

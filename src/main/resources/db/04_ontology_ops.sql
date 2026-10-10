@@ -4,6 +4,8 @@
 -- 规范：表名/字段名小写下划线、is_xxx 布尔列、pk_/idx_ 索引、必备三字段、无外键
 -- ----------------------------------------------------------------------------
 
+SET NAMES utf8mb4;
+
 USE ontoiq;
 
 DROP TABLE IF EXISTS ont_change_log;

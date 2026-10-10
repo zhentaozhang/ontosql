@@ -23,13 +23,23 @@ public class SqlPredicateRenderer {
     public static final long DEFAULT_LIMIT = 10L;
 
     private final OntologyModel model;
+    private final SqlDialect dialect;
 
     public SqlPredicateRenderer(OntologyModel model) {
+        this(model, new MysqlDialect());
+    }
+
+    public SqlPredicateRenderer(OntologyModel model, SqlDialect dialect) {
         this.model = model;
+        this.dialect = dialect != null ? dialect : new MysqlDialect();
     }
 
     public OntologyModel getModel() {
         return model;
+    }
+
+    public SqlDialect getDialect() {
+        return dialect;
     }
 
     /**
@@ -133,8 +143,8 @@ public class SqlPredicateRenderer {
             }
         }
         if (constraint.hasTime()) {
-            predicates.add(columnRef(constraint.getDateColumn(), alias)
-                    + " >= DATE_SUB(CURDATE(), INTERVAL " + constraint.getTimeDays() + " DAY)");
+            predicates.add(dialect.renderDateAfterDaysAgo(
+                    columnRef(constraint.getDateColumn(), alias), constraint.getTimeDays()));
         }
         if (constraint.hasValue()) {
             predicates.add(columnRef(constraint.getValueColumn(), alias) + " "

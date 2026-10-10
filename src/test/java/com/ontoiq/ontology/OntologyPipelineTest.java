@@ -126,4 +126,25 @@ class OntologyPipelineTest {
         }
         assertTrue(rejected, "空白问题应抛出 IllegalArgumentException（由全局异常处理器转译）");
     }
+
+    @Test
+    void unrecognizedQuestionWithZeroMentions_isRejectedWithoutSql() {
+        OntologyRepository repository = mock(OntologyRepository.class);
+        when(repository.getModel()).thenReturn(OntologyFixtures.fullModel());
+        SafeQueryExecutor executor = mock(SafeQueryExecutor.class);
+        OntologyPipeline pipeline = new OntologyPipeline(repository, executor);
+
+        // 输入一个完全不包含任何医疗概念的无关问题
+        PipelineResult result = pipeline.answer("今天北京的天气怎么样？");
+
+        // 验证：不会静默退化为全量患者计数，而是安全拦截
+        assertEquals("none", result.getSqlStatus(), "未识别概念的问题 sqlStatus 必须为 none");
+        assertNull(result.getSql(), "未识别概念的问题绝不能生成 SQL");
+        assertNotNull(result.getError(), "必须返回无法识别语义的错误提示");
+        assertTrue(result.getError().contains("无法识别问题语义"), "错误信息应提示未命中本体概念");
+        assertNotNull(result.getResult(), "必须返回安全空表");
+        assertEquals(0, result.getResult().getRowCount());
+        // 验证 executor 从未被调用
+        org.mockito.Mockito.verifyNoInteractions(executor);
+    }
 }

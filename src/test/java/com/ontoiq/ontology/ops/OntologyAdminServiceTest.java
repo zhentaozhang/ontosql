@@ -1,7 +1,6 @@
 package com.ontoiq.ontology.ops;
 
 import com.ontoiq.benchmark.BenchmarkRunner;
-import com.ontoiq.ontology.OntologyPipeline;
 import com.ontoiq.ontology.OntologyRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -18,12 +17,11 @@ class OntologyAdminServiceTest {
 
     private final OntologyWriteService writeService = mock(OntologyWriteService.class);
     private final OntologyRepository repository = mock(OntologyRepository.class);
-    private final OntologyPipeline pipeline = mock(OntologyPipeline.class);
     private final BenchmarkRunner benchmarkRunner = mock(BenchmarkRunner.class);
     private final CoverageScanner coverageScanner = mock(CoverageScanner.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final OntologyAdminService service = new OntologyAdminService(writeService, repository,
-            pipeline, benchmarkRunner, coverageScanner, jdbc);
+            benchmarkRunner, coverageScanner, jdbc);
 
     @Test
     void 写前后验证编排顺序与报告结构() {
@@ -37,11 +35,10 @@ class OntologyAdminServiceTest {
 
         Map<String, Object> result = service.addSynonym(body);
 
-        InOrder order = inOrder(benchmarkRunner, writeService, repository, pipeline);
+        InOrder order = inOrder(benchmarkRunner, writeService, repository);
         order.verify(benchmarkRunner).runOntologyOnly();
         order.verify(writeService).addSynonym("新词", "E11");
         order.verify(repository).reload();
-        order.verify(pipeline).rebuildRuntime();
         order.verify(benchmarkRunner).runOntologyOnly();
 
         assertEquals(Long.valueOf(7L), result.get("changesetId"), "变更集编号");
@@ -95,12 +92,11 @@ class OntologyAdminServiceTest {
 
         assertEquals(Boolean.TRUE, result.get("reloaded"), "返回标记");
         verify(repository).reload();
-        verify(pipeline).rebuildRuntime();
         verifyNoInteractions(writeService);
     }
 
     @Test
-    void 写后验证失败B0502且数据不回滚() {
+    void 写后验证执行失败B0504且数据不回滚() {
         when(benchmarkRunner.runOntologyOnly())
                 .thenReturn(new BenchmarkRunner.OntologyCheck(Integer.valueOf(100), List.of()))
                 .thenThrow(new IllegalStateException("bench down"));
@@ -108,7 +104,7 @@ class OntologyAdminServiceTest {
 
         OpsRejectException e = assertThrows(OpsRejectException.class, () -> service.deleteInstance("D_X"));
 
-        assertEquals("B0502", e.getCode(), "错误码");
+        assertEquals("B0504", e.getCode(), "错误码");
         verify(writeService).deleteInstance("D_X");
         verify(repository).reload();
         assertTrue(e.getMessage().contains("9"), "提示包含变更集编号");

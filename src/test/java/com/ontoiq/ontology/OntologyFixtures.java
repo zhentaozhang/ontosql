@@ -48,7 +48,8 @@ public final class OntologyFixtures {
         model.addInstance("D_GLIMEPIRIDE", "CLS_ORAL_HYPO", "格列美脲", "磺脲类口服降糖药");
         model.addInstance("D_INSULIN_GLARGINE", "CLS_INSULIN", "甘精胰岛素", "长效胰岛素类似物");
         model.addInstance("D_INSULIN_REGULAR", "CLS_INSULIN", "人胰岛素", "短效胰岛素");
-        model.addInstance("LAB_HBA1C", "CLS_LAB_TEST", "糖化血红蛋白", "HbA1c 检验");
+        model.addInstance("LAB_HBA1C", "CLS_LAB_TEST", "糖化血红蛋白", "全血，参考 4-6");
+        model.addInstance("LAB_FBG", "CLS_LAB_TEST", "空腹血糖", "血清，参考 3.9-6.1");
 
         // 同义词种子
         model.addSynonym("II型糖尿病", "E11", null);
@@ -62,6 +63,8 @@ public final class OntologyFixtures {
         model.addSynonym("HbA1c%", "LAB_HBA1C", null);
         model.addSynonym("糖基化血红蛋白", "LAB_HBA1C", null);
         model.addSynonym("糖化血红蛋白A1c", "LAB_HBA1C", null);
+        model.addSynonym("血糖", "LAB_FBG", null);
+        model.addSynonym("空腹血糖", "LAB_FBG", null);
         // 类目类级同义词（子类闭包入口）
         model.addSynonym("糖尿病", null, "CLS_DIABETES");
 
@@ -160,6 +163,8 @@ public final class OntologyFixtures {
                 null, "{t}.drug_code = 'D_INSULIN_REGULAR'");
         model.addMapping(OntologyModel.MAPPING_KIND_INSTANCE, "LAB_HBA1C", "fact_lab_result", "test_code", null,
                 "{t}.test_code = 'LAB_HBA1C'");
+        model.addMapping(OntologyModel.MAPPING_KIND_INSTANCE, "LAB_FBG", "fact_lab_result", "test_code", null,
+                "{t}.test_code = 'LAB_FBG'");
 
         // 推理规则
         model.addRule("TIME_ATTACH_PROXIMITY", "time_attach", "时间就近挂靠", "{}");

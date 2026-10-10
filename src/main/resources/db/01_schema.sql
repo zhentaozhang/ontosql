@@ -4,8 +4,11 @@
 --   表名/字段名小写下划线、表名单数；布尔语义列 is_xxx TINYINT UNSIGNED；
 --   小数一律 DECIMAL；索引命名 pk_/uk_/idx_；每表必备 id/create_time/update_time；
 --   禁止外键与级联、禁止存储过程（账号亦无 CREATE ROUTINE 权限）。
--- 幂等：可重复执行（DROP 后重建）。执行需带 --default-character-set=utf8mb4。
+-- 幂等：可重复执行（DROP 后重建）。脚本内自带 SET NAMES utf8mb4，
+-- 不依赖客户端 --default-character-set，兼容 docker-entrypoint 默认 latin1 连接。
 -- ----------------------------------------------------------------------------
+
+SET NAMES utf8mb4;
 
 CREATE DATABASE IF NOT EXISTS ontoiq
     DEFAULT CHARACTER SET utf8mb4
@@ -237,7 +240,8 @@ CREATE TABLE fact_diagnosis (
     CONSTRAINT pk_fact_diagnosis PRIMARY KEY (id),
     INDEX idx_fact_diagnosis_patient_id (patient_id),
     INDEX idx_fact_diagnosis_disease_code (disease_code),
-    INDEX idx_fact_diagnosis_diagnosis_date (diagnosis_date)
+    INDEX idx_fact_diagnosis_diagnosis_date (diagnosis_date),
+    INDEX idx_fact_diagnosis_pt_code_date (patient_id, disease_code, diagnosis_date)
 ) ENGINE = InnoDB COMMENT = '诊断事实';
 
 DROP TABLE IF EXISTS fact_lab_result;
@@ -258,7 +262,8 @@ CREATE TABLE fact_lab_result (
     CONSTRAINT pk_fact_lab_result PRIMARY KEY (id),
     INDEX idx_fact_lab_result_patient_id (patient_id),
     INDEX idx_fact_lab_result_test_code (test_code),
-    INDEX idx_fact_lab_result_test_date (test_date)
+    INDEX idx_fact_lab_result_test_date (test_date),
+    INDEX idx_fact_lab_result_pt_code_date (patient_id, test_code, test_date)
 ) ENGINE = InnoDB COMMENT = '检验结果事实';
 
 DROP TABLE IF EXISTS fact_medication;
@@ -277,7 +282,8 @@ CREATE TABLE fact_medication (
     CONSTRAINT pk_fact_medication PRIMARY KEY (id),
     INDEX idx_fact_medication_patient_id (patient_id),
     INDEX idx_fact_medication_drug_code (drug_code),
-    INDEX idx_fact_medication_prescribe_date (prescribe_date)
+    INDEX idx_fact_medication_prescribe_date (prescribe_date),
+    INDEX idx_fact_medication_pt_code_date (patient_id, drug_code, prescribe_date)
 ) ENGINE = InnoDB COMMENT = '用药事实';
 
 -- ----------------------------------------------------------------------------

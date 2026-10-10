@@ -45,7 +45,7 @@ public class MockLlmGenerator {
 
         boolean whereStarted = false;
         if (disease != null) {
-            sql.append("WHERE d.disease_name LIKE '%").append(disease).append("%'");
+            sql.append("WHERE d.disease_name LIKE '%").append(escapeLiteral(disease)).append("%'");
             whereStarted = true;
         }
         if (time != null && (lab != null || compare != null)) {
@@ -57,7 +57,7 @@ public class MockLlmGenerator {
         }
         if (lab != null) {
             sql.append(whereStarted ? "\n  AND " : "WHERE ")
-               .append("l.test_name LIKE '%").append(lab).append("%'");
+               .append("l.test_name LIKE '%").append(escapeLiteral(lab)).append("%'");
             whereStarted = true;
         }
         if (compare != null) {
@@ -67,11 +67,15 @@ public class MockLlmGenerator {
         }
         if (drug != null) {
             sql.append(whereStarted ? "\n  AND " : "WHERE ")
-               .append("m.drug_name LIKE '%").append(drug).append("%'");
+               .append("m.drug_name LIKE '%").append(escapeLiteral(drug)).append("%'");
         }
         if (!whereStarted) {
             sql.append("WHERE p.patient_id > 0");
         }
         return sql.toString();
+    }
+
+    private static String escapeLiteral(String val) {
+        return val == null ? "" : val.replace("'", "''");
     }
 }

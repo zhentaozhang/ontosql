@@ -17,9 +17,11 @@ import java.util.Set;
 public class PathPlanner {
 
     private final OntologyModel model;
+    private final Map<String, List<AdjacentHop>> adjacencyList;
 
     public PathPlanner(OntologyModel model) {
         this.model = model;
+        this.adjacencyList = buildAdjacencyList(model);
     }
 
     /**
@@ -102,11 +104,10 @@ public class PathPlanner {
         return sorted;
     }
 
-    /** BFS 最短路径；返回锚->目标的跳列表，不可达返回 null */
+    /** BFS 最短路径；基于预构建邻接表实现 O(V+E) 遍历，返回锚->目标的跳列表，不可达返回 null */
     private List<PathHop> bfs(String fromCode, String toCode) {
         Queue<String> queue = new LinkedList<>();
         Set<String> visited = new HashSet<>();
-        List<GraphEdge> graph = dataEdges();
         Map<String, BfsNode> parent = new HashMap<>();
         queue.add(fromCode);
         visited.add(fromCode);
@@ -115,12 +116,16 @@ public class PathPlanner {
             if (toCode.equals(current)) {
                 return buildPath(parent, toCode);
             }
-            for (GraphEdge edge : graph) {
-                String next = edge.traverse(current);
-                if (next == null || !visited.add(next)) {
+            List<AdjacentHop> neighbors = adjacencyList.get(current);
+            if (neighbors == null) {
+                continue;
+            }
+            for (AdjacentHop hop : neighbors) {
+                String next = hop.neighbor();
+                if (!visited.add(next)) {
                     continue;
                 }
-                parent.put(next, new BfsNode(current, edge));
+                parent.put(next, new BfsNode(current, hop.edge()));
                 queue.add(next);
             }
         }
@@ -151,19 +156,24 @@ public class PathPlanner {
         return hops;
     }
 
-    /** 数据边（有 relation 映射的关系），双向可遍历 */
-    private List<GraphEdge> dataEdges() {
-        List<GraphEdge> edges = new ArrayList<>();
+    /** 构建关系图无向邻接表，加速 BFS */
+    private static Map<String, List<AdjacentHop>> buildAdjacencyList(OntologyModel model) {
+        Map<String, List<AdjacentHop>> adj = new HashMap<>();
         for (OntologyModel.OntRelation relation : model.allRelations()) {
             OntologyModel.OntMapping mapping = model.relationMapping(relation.getCode());
             if (mapping == null) {
                 continue;
             }
-            edges.add(new GraphEdge(relation.getDomainClassCode(), relation.getRangeClassCode(),
-                    relation.getCode()));
+            GraphEdge edge = new GraphEdge(relation.getDomainClassCode(), relation.getRangeClassCode(), relation.getCode());
+            adj.computeIfAbsent(relation.getDomainClassCode(), k -> new ArrayList<>())
+                    .add(new AdjacentHop(relation.getRangeClassCode(), edge));
+            adj.computeIfAbsent(relation.getRangeClassCode(), k -> new ArrayList<>())
+                    .add(new AdjacentHop(relation.getDomainClassCode(), edge));
         }
-        return edges;
+        return adj;
     }
+
+    private record AdjacentHop(String neighbor, GraphEdge edge) {}
 
     /** 图边：无向遍历（domain<->range） */
     private static class GraphEdge {

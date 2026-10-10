@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -126,5 +127,32 @@ class LlmCacheTest {
         assertEquals(120000, stats.totalPromptTokens());
         assertEquals(8000, stats.totalCompletionTokens());
         assertEquals(128000, stats.totalTokens());
+    }
+
+    @Test
+    @DisplayName("L1 内存缓存对后续重复查找直接返回且不查询 JDBC")
+    void l1Cache_ServesSubsequentHitsWithoutJdbcQuery() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        LlmCache cache = new LlmCache(jdbc);
+
+        LlmCache.Entry entry = new LlmCache.Entry("resp", "sql");
+        when(jdbc.query(anyString(), any(RowMapper.class), eq("key_l1")))
+                .thenReturn(List.of(entry));
+
+        // 第一次调用：击穿至 DB
+        Optional<LlmCache.Entry> hit1 = cache.find("key_l1");
+        assertTrue(hit1.isPresent());
+        verify(jdbc, times(1)).query(anyString(), any(RowMapper.class), eq("key_l1"));
+
+        // 第二次调用：直接从 L1 内存缓存返回，不再调用 jdbc.query
+        Optional<LlmCache.Entry> hit2 = cache.find("key_l1");
+        assertTrue(hit2.isPresent());
+        assertEquals("resp", hit2.get().getResponseText());
+        verify(jdbc, times(1)).query(anyString(), any(RowMapper.class), eq("key_l1")); // 次数仍为 1
+
+        // 清空缓存后再次查找：又会查询 JDBC
+        cache.clear();
+        cache.find("key_l1");
+        verify(jdbc, times(2)).query(anyString(), any(RowMapper.class), eq("key_l1"));
     }
 }

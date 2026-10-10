@@ -10,6 +10,7 @@ import com.ontoiq.support.PipelineResult;
 import com.ontoiq.support.RiskFinding;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -33,18 +34,48 @@ public class OntologyPipeline {
     private final OntologyRepository repository;
     private final SafeQueryExecutor executor;
     private final QueryVerifier verifier;
+    private final com.ontoiq.metrics.OntoIqMetrics metrics;
     private volatile Runtime runtime;
+    private volatile long runtimeVersion = 0L;
 
     public OntologyPipeline(OntologyRepository repository, SafeQueryExecutor executor) {
+        this(repository, executor, null);
+    }
+
+    @Autowired
+    public OntologyPipeline(OntologyRepository repository, SafeQueryExecutor executor,
+                            @Autowired(required = false) com.ontoiq.metrics.OntoIqMetrics metrics) {
         this.repository = repository;
         this.executor = executor;
+        this.metrics = metrics;
         this.verifier = new QueryVerifier(executor);
         this.runtime = buildRuntime(repository.getModel());
+        this.runtimeVersion = repository.getModelVersion();
     }
 
     /** 热加载：按 repository 当前模型重建五组件并原子换引用。 */
     public synchronized void rebuildRuntime() {
         this.runtime = buildRuntime(repository.getModel());
+        this.runtimeVersion = repository.getModelVersion();
+    }
+
+    @org.springframework.context.event.EventListener
+    public void onModelReloaded(OntologyModelReloadedEvent event) {
+        log.info("收到本体模型热重载通知 (版本: {})，原子刷新 Pipeline 运行时", event.version());
+        rebuildRuntime();
+    }
+
+    private Runtime getOrRefreshRuntime() {
+        long currentRepoVer = repository.getModelVersion();
+        if (currentRepoVer > this.runtimeVersion) {
+            synchronized (this) {
+                if (repository.getModelVersion() > this.runtimeVersion) {
+                    log.info("检测到本体模型版本更新 (本地: {}, 仓储: {})，触发运行时热刷新", this.runtimeVersion, currentRepoVer);
+                    rebuildRuntime();
+                }
+            }
+        }
+        return this.runtime;
     }
 
     private Runtime buildRuntime(OntologyModel model) {
@@ -93,8 +124,23 @@ public class OntologyPipeline {
 
         String sql = null;
         try {
-            Runtime rt = this.runtime;
+            Runtime rt = getOrRefreshRuntime();
             stepNer(trace, plan, rt);
+            if (plan.getMentions().isEmpty()) {
+                String errMsg = "无法识别问题语义（未命中任何医疗本体概念），已拒绝回答";
+                result.setError(errMsg);
+                result.setSqlStatus("none");
+                result.setResult(emptyTable());
+                appendRisks(result, plan);
+                long durationNanos = System.nanoTime() - startNano;
+                result.setSteps(trace.getSteps());
+                result.setTotalElapsedMs(Long.valueOf(Math.max(1L, durationNanos / 1_000_000L)));
+                if (metrics != null) {
+                    metrics.recordQueryDuration(ENGINE, "error", durationNanos);
+                    metrics.recordOntologyQuery();
+                }
+                return result;
+            }
             stepRelation(trace, plan, rt);
             stepReasoning(trace, plan, rt);
             sql = stepPath(trace, plan, result, rt);
@@ -111,8 +157,13 @@ public class OntologyPipeline {
             }
         }
         appendRisks(result, plan);
+        long durationNanos = System.nanoTime() - startNano;
         result.setSteps(trace.getSteps());
-        result.setTotalElapsedMs(Long.valueOf(Math.max(1L, (System.nanoTime() - startNano) / 1_000_000L)));
+        result.setTotalElapsedMs(Long.valueOf(Math.max(1L, durationNanos / 1_000_000L)));
+        if (metrics != null) {
+            metrics.recordQueryDuration(ENGINE, result.getError() == null ? "ok" : "error", durationNanos);
+            metrics.recordOntologyQuery();
+        }
         return result;
     }
 

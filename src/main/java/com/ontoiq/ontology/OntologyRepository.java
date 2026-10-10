@@ -1,5 +1,6 @@
 package com.ontoiq.ontology;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -11,28 +12,92 @@ import java.util.Map;
 
 /**
  * 启动时全量加载 ont_* 表到内存 OntologyModel（类/实例/同义词/关系/属性/映射/规则）。
- * 库内无种子数据时得到空本体，管线按超纲问题处理，不影响启动。
+ * 库内无种子数据时得到空本体；DB 未就绪或加载失败时构造阶段降级为空模型，不阻断启动，
+ * 运行期由 syncIfStale/reload 探针检测库端变更后自动补齐数据。
  */
 @Component
 public class OntologyRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OntologyRepository.class);
+
     private volatile OntologyModel model;
+    private volatile long lastObservedChangeId = 0L;
 
     public OntologyRepository(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
-        this.model = load(jdbcTemplate);
+        try {
+            this.model = load(jdbcTemplate);
+            this.lastObservedChangeId = queryLatestChangeId();
+        } catch (RuntimeException e) {
+            log.warn("本体加载失败，降级为空模型，待运行期同步: {}", e.getMessage());
+            this.model = new OntologyModel();
+            this.lastObservedChangeId = 0L;
+        }
     }
+
+    @Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     public OntologyModel getModel() {
         return model;
     }
 
-    /** 热加载：从库中重建模型并原子换引用（图谱/管线随后读到新数据）。 */
+    public long getModelVersion() {
+        return lastObservedChangeId;
+    }
+
+    /**
+     * 热加载：从库中重建模型并原子换引用（图谱/管线随后读到新数据）。
+     * 内存侧「全有或全无」：候选模型载入成功后才换引用；若事件监听方重建运行时抛错，
+     * 回退 model 与 version，避免出现仓储已换新而 Pipeline 仍旧的版本错位。
+     */
     public synchronized OntologyModel reload() {
-        this.model = load(jdbcTemplate);
+        OntologyModel fresh = load(jdbcTemplate);
+        long version = queryLatestChangeId();
+        OntologyModel previous = this.model;
+        long previousVersion = this.lastObservedChangeId;
+        this.model = fresh;
+        this.lastObservedChangeId = version;
+        try {
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(new OntologyModelReloadedEvent(fresh, version));
+            }
+        } catch (RuntimeException e) {
+            this.model = previous;
+            this.lastObservedChangeId = previousVersion;
+            log.error("本体模型已载入但运行时重建失败，已回退内存引用以保持一致性: {}", e.getMessage(), e);
+            throw e;
+        }
         return this.model;
+    }
+
+    public long queryLatestChangeId() {
+        try {
+            Long maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM ont_change_log", Long.class);
+            return maxId == null ? 0L : maxId;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    /**
+     * 多副本分布式重载探针：定期检查库内变更日志最大 ID 是否领先当前本地内存版本，
+     * 发现滞后则自动拉齐最新知识，消除集群各 Pod 节点间知识脏读。
+     */
+    @org.springframework.scheduling.annotation.Scheduled(
+            fixedDelayString = "${ontoiq.ontology.sync-interval-ms:5000}", initialDelay = 10000)
+    public void syncIfStale() {
+        try {
+            long latest = queryLatestChangeId();
+            if (latest > this.lastObservedChangeId) {
+                log.info("检测到本体库版本更新 (本地: {}, 库端: {})，自动触发多节点内存重载同步", this.lastObservedChangeId, latest);
+                reload();
+            }
+        } catch (Exception e) {
+            log.debug("本体多节点版本同步探针检查跳过: {}", e.getMessage());
+        }
     }
 
     private OntologyModel load(JdbcTemplate jdbc) {

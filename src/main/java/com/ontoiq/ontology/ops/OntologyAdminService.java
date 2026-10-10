@@ -1,7 +1,6 @@
 package com.ontoiq.ontology.ops;
 
 import com.ontoiq.benchmark.BenchmarkRunner;
-import com.ontoiq.ontology.OntologyPipeline;
 import com.ontoiq.ontology.OntologyRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,6 +17,8 @@ import java.util.function.LongSupplier;
 /**
  * 本体运维门面：before 校验 -> 写（事务）-> 热加载 -> after 校验 -> 报告。
  * 门面自身不开事务：写事务边界在 OntologyWriteService，提交后失败不回滚只上报。
+ * 热加载经 OntologyRepository 的事件同步驱动 Pipeline 重建；进程内 opsLock 仅单实例互斥，
+ * 多实例一致性依赖 OntologyRepository.syncIfStale 版本探针最终收敛。
  *
  */
 @Service
@@ -29,7 +30,6 @@ public class OntologyAdminService {
 
     private final OntologyWriteService writeService;
     private final OntologyRepository repository;
-    private final OntologyPipeline pipeline;
     private final BenchmarkRunner benchmarkRunner;
     private final CoverageScanner coverageScanner;
     private final OntologyAdminQueryService queryService;
@@ -38,20 +38,19 @@ public class OntologyAdminService {
 
     @Autowired
     public OntologyAdminService(OntologyWriteService writeService, OntologyRepository repository,
-            OntologyPipeline pipeline, BenchmarkRunner benchmarkRunner, CoverageScanner coverageScanner,
+            BenchmarkRunner benchmarkRunner, CoverageScanner coverageScanner,
             OntologyAdminQueryService queryService) {
         this.writeService = writeService;
         this.repository = repository;
-        this.pipeline = pipeline;
         this.benchmarkRunner = benchmarkRunner;
         this.coverageScanner = coverageScanner;
         this.queryService = queryService;
     }
 
     public OntologyAdminService(OntologyWriteService writeService, OntologyRepository repository,
-            OntologyPipeline pipeline, BenchmarkRunner benchmarkRunner, CoverageScanner coverageScanner,
+            BenchmarkRunner benchmarkRunner, CoverageScanner coverageScanner,
             JdbcTemplate jdbc) {
-        this(writeService, repository, pipeline, benchmarkRunner, coverageScanner,
+        this(writeService, repository, benchmarkRunner, coverageScanner,
                 new OntologyAdminQueryService(jdbc));
     }
 
@@ -122,15 +121,15 @@ public class OntologyAdminService {
             } catch (RuntimeException e) {
                 log.error("变更 {} 已提交但热加载失败: {}", changesetId, e.getMessage(), e);
                 throw new OpsRejectException(OpsError.RELOAD_FAILED,
-                        "变更已保存（changeset=" + changesetId + "）但热加载失败: " + e.getMessage());
+                        "变更已保存（changeset=" + changesetId + "）但内存热加载失败，后台将自动重试: " + e.getMessage());
             }
             BenchmarkRunner.OntologyCheck after;
             try {
                 after = benchmarkRunner.runOntologyOnly();
             } catch (RuntimeException e) {
-                log.error("变更 {} 已提交但基准验证失败: {}", changesetId, e.getMessage(), e);
-                throw new OpsRejectException(OpsError.RELOAD_FAILED,
-                        "变更已保存（changeset=" + changesetId + "）但基准验证失败: " + e.getMessage());
+                log.error("变更 {} 已提交并热加载，但基准验证执行失败: {}", changesetId, e.getMessage(), e);
+                throw new OpsRejectException(OpsError.VALIDATION_FAILED,
+                        "变更已保存并热加载（changeset=" + changesetId + "）但基准验证执行失败: " + e.getMessage());
             }
             return report(changesetId, before, after);
         } finally {
@@ -138,9 +137,9 @@ public class OntologyAdminService {
         }
     }
 
+    /** 热加载：repository.reload() 经本体重载事件同步驱动 Pipeline 重建，无需再次重建。 */
     private void reload() {
         repository.reload();
-        pipeline.rebuildRuntime();
     }
 
     private Map<String, Object> report(Long changesetId, BenchmarkRunner.OntologyCheck before,

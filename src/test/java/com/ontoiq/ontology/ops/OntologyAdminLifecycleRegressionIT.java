@@ -2,8 +2,8 @@ package com.ontoiq.ontology.ops;
 
 import com.ontoiq.ontology.OntologyPipeline;
 import com.ontoiq.support.PipelineResult;
+import com.ontoiq.testsupport.MySqlContainerBase;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,7 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@EnabledIf("com.ontoiq.testsupport.DbAvailability#reachable")
 @SpringBootTest
 @TestPropertySource(properties = {
         "ontoiq.security.users[0].username=admin",
@@ -26,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "ontoiq.llm.enabled=false"
 })
 @DisplayName("本体运维全生命周期与热重载回归集成测试")
-class OntologyAdminLifecycleRegressionIT {
+class OntologyAdminLifecycleRegressionIT extends MySqlContainerBase {
 
     @Autowired
     private OntologyAdminService adminService;

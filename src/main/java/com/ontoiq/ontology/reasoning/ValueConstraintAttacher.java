@@ -39,19 +39,43 @@ public class ValueConstraintAttacher {
                 continue;
             }
             Mention number = numberAfter(plan, compare);
-            if (number == null) {
-                plan.addWarning("比较词 " + compare.getText() + " 后未找到数字，条件忽略");
-                step.kv("值域校验", compare.getText(), "缺少数值，忽略", RULE_VALUE_RANGE);
-                continue;
-            }
-            MeasureTarget target = measureTarget(plan, compare, number.getNumericValue());
+            Double pendingValue = number != null ? number.getNumericValue() : null;
+            MeasureTarget target = measureTarget(plan, compare, pendingValue);
             if (target == null) {
-                plan.addWarning("比较条件 " + compare.getText() + number.getNumericValue()
-                        + " 未找到可度量的检验/属性实体");
-                step.kv("值域校验", compare.getText() + " " + formatNumber(number.getNumericValue()),
-                        "未找到度量实体，忽略", RULE_VALUE_RANGE);
+                if (number == null) {
+                    plan.addWarning("比较词 " + compare.getText() + " 后未找到数字，条件忽略");
+                    step.kv("值域校验", compare.getText(), "缺少数值，忽略", RULE_VALUE_RANGE);
+                } else {
+                    plan.addWarning("比较条件 " + compare.getText() + number.getNumericValue()
+                            + " 未找到可度量的检验/属性实体");
+                    step.kv("值域校验", compare.getText() + " " + formatNumber(number.getNumericValue()),
+                            "未找到度量实体，忽略", RULE_VALUE_RANGE);
+                }
                 continue;
             }
+
+            // 常识推理：若提问未指定具体数值（如"空腹血糖偏高"、"转氨酶超标"），根据比较符与参考范围自动绑定阈值
+            if (pendingValue == null) {
+                String op = compare.getCompareOperator();
+                if ((">".equals(op) || ">=".equals(op)) && target.normalHigh != null) {
+                    pendingValue = target.normalHigh.doubleValue();
+                    target.valueNumber = pendingValue;
+                    evaluateRange(target, target.normalLow, target.normalHigh);
+                    step.kv("常识推理", target.instanceName + " " + compare.getText(),
+                            "提问未指定具体数值，自动按医学参考上限绑定 " + formatDecimal(target.normalHigh), RULE_VALUE_RANGE);
+                } else if (("<".equals(op) || "<=".equals(op)) && target.normalLow != null) {
+                    pendingValue = target.normalLow.doubleValue();
+                    target.valueNumber = pendingValue;
+                    evaluateRange(target, target.normalLow, target.normalHigh);
+                    step.kv("常识推理", target.instanceName + " " + compare.getText(),
+                            "提问未指定具体数值，自动按医学参考下限绑定 " + formatDecimal(target.normalLow), RULE_VALUE_RANGE);
+                } else {
+                    plan.addWarning("比较词 " + compare.getText() + " 后未找到数字，条件忽略");
+                    step.kv("值域校验", compare.getText(), "缺少数值，忽略", RULE_VALUE_RANGE);
+                    continue;
+                }
+            }
+
             QueryPlan.Constraint constraint = constraintOfHost(plan, target.hostClassCode);
             if (constraint == null) {
                 constraint = new QueryPlan.Constraint(target.instanceName, compare.getBegin());
@@ -59,15 +83,15 @@ public class ValueConstraintAttacher {
                 plan.getConstraints().add(constraint);
             }
             constraint.setValueOperator(compare.getCompareOperator());
-            constraint.setValueNumber(number.getNumericValue());
+            constraint.setValueNumber(pendingValue);
             constraint.setValueColumn(target.valueColumn);
             constraint.setValueAttributeCode(target.attributeCode);
             step.kv("值域校验", target.instanceName + " " + compare.getCompareOperator() + " "
-                    + formatNumber(number.getNumericValue()), target.rangeSummary, RULE_VALUE_RANGE);
+                    + formatNumber(pendingValue), target.rangeSummary, RULE_VALUE_RANGE);
             if (!target.credible) {
-                plan.addWarning("数值 " + formatNumber(number.getNumericValue()) + " 超出可信区间 "
+                plan.addWarning("数值 " + formatNumber(pendingValue) + " 超出可信区间 "
                         + target.credibleRangeText + "，单位可疑");
-                step.text("数值 " + formatNumber(number.getNumericValue()) + " 超出可信区间 " + target.credibleRangeText
+                step.text("数值 " + formatNumber(pendingValue) + " 超出可信区间 " + target.credibleRangeText
                         + "（正常 " + target.normalRangeText + "），疑似单位错误，已按原值生成", "warn");
             }
         }
@@ -150,7 +174,22 @@ public class ValueConstraintAttacher {
             target.attributeCode = attribute.getCode();
             target.valueColumn = column;
             target.valueNumber = pendingValue;
-            evaluateRange(target, attribute);
+
+            BigDecimal instanceLow = null;
+            BigDecimal instanceHigh = null;
+            if (nearest.getInstanceCode() != null) {
+                OntologyModel.OntInstance instance = model.instanceByCode(nearest.getInstanceCode());
+                if (instance != null && instance.hasReferenceRange()) {
+                    instanceLow = instance.getRefLow();
+                    instanceHigh = instance.getRefHigh();
+                }
+            }
+            BigDecimal normalLow = instanceLow != null ? instanceLow : attribute.getValueLow();
+            BigDecimal normalHigh = instanceHigh != null ? instanceHigh : attribute.getValueHigh();
+            target.normalLow = normalLow;
+            target.normalHigh = normalHigh;
+
+            evaluateRange(target, normalLow, normalHigh);
             return target;
         }
         return null;
@@ -184,7 +223,7 @@ public class ValueConstraintAttacher {
                     continue;
                 }
                 if (specializing == null || Math.abs(mention.getBegin() - compare.getBegin())
-                        < Math.abs(specializing.getBegin() - compare.getBegin())) {
+                    < Math.abs(specializing.getBegin() - compare.getBegin())) {
                     specializing = mention;
                 }
             }
@@ -224,8 +263,8 @@ public class ValueConstraintAttacher {
         return false;
     }
 
-    private void evaluateRange(MeasureTarget target, OntologyModel.OntAttribute attribute) {
-        if (attribute.getValueLow() == null || attribute.getValueHigh() == null) {
+    private void evaluateRange(MeasureTarget target, BigDecimal normalLow, BigDecimal normalHigh) {
+        if (normalLow == null || normalHigh == null) {
             target.normalRangeText = "未配置";
             target.credibleRangeText = "未配置";
             target.rangeSummary = "属性未配置正常值区间，按原值生成";
@@ -233,16 +272,16 @@ public class ValueConstraintAttacher {
             return;
         }
         BigDecimal value = BigDecimal.valueOf(currentValue(target));
-        BigDecimal credibleLow = attribute.getValueLow().multiply(new BigDecimal(CREDIBLE_LOW_FACTOR));
-        BigDecimal credibleHigh = attribute.getValueHigh()
+        BigDecimal credibleLow = normalLow.multiply(new BigDecimal(CREDIBLE_LOW_FACTOR));
+        BigDecimal credibleHigh = normalHigh
                 .multiply(new BigDecimal(CREDIBLE_HIGH_NUMERATOR))
                 .divide(new BigDecimal(CREDIBLE_HIGH_DENOMINATOR), 2, RoundingMode.HALF_UP);
-        target.normalRangeText = formatDecimal(attribute.getValueLow()) + "~" + formatDecimal(attribute.getValueHigh());
+        target.normalRangeText = formatDecimal(normalLow) + "~" + formatDecimal(normalHigh);
         target.credibleRangeText = formatDecimal(credibleLow) + "~" + formatDecimal(credibleHigh);
         boolean inCredible = value.compareTo(credibleLow) >= 0 && value.compareTo(credibleHigh) <= 0;
         target.credible = inCredible;
-        boolean inNormal = value.compareTo(attribute.getValueLow()) >= 0
-                && value.compareTo(attribute.getValueHigh()) <= 0;
+        boolean inNormal = value.compareTo(normalLow) >= 0
+                && value.compareTo(normalHigh) <= 0;
         if (!inCredible) {
             target.rangeSummary = "超出可信区间 " + target.credibleRangeText + "，单位可疑";
         } else if (inNormal) {
@@ -265,6 +304,8 @@ public class ValueConstraintAttacher {
         private String attributeCode;
         private String valueColumn;
         private Double valueNumber;
+        private BigDecimal normalLow;
+        private BigDecimal normalHigh;
         private String normalRangeText;
         private String credibleRangeText;
         private String rangeSummary;

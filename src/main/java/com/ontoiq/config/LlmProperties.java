@@ -103,11 +103,22 @@ public class LlmProperties {
         this.retryBackoffMs = retryBackoffMs;
     }
 
+    /** 是否开启 Schema Prompt 动态剪枝（仅发送关联表及外键连带表的 DDL，减少冗余 Token 消耗） */
+    private Boolean schemaPruningEnabled = Boolean.TRUE;
+
+    public Boolean getSchemaPruningEnabled() {
+        return schemaPruningEnabled;
+    }
+
+    public void setSchemaPruningEnabled(Boolean schemaPruningEnabled) {
+        this.schemaPruningEnabled = schemaPruningEnabled;
+    }
+
     @Override
     public String toString() {
         return "LlmProperties{enabled=" + enabled + ", baseUrl='" + baseUrl + '\'' + ", model='" + model + '\''
                 + ", timeoutMs=" + timeoutMs + ", connectTimeoutMs=" + connectTimeoutMs
                 + ", maxTokens=" + maxTokens + ", temperature=" + temperature + ", retries=" + retries
-                + ", retryBackoffMs=" + retryBackoffMs + '}';
+                + ", retryBackoffMs=" + retryBackoffMs + ", schemaPruningEnabled=" + schemaPruningEnabled + '}';
     }
 }

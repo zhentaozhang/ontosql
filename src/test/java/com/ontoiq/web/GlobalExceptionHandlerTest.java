@@ -3,6 +3,7 @@ package com.ontoiq.web;
 import com.ontoiq.support.ServiceBusyException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 
 import java.util.Map;
 
@@ -39,5 +40,20 @@ class GlobalExceptionHandlerTest {
         assertEquals(500, resp.getStatusCode().value(), "系统未知异常应返回 HTTP 500");
         assertEquals("B0500", resp.getBody().get("code"), "错误码应为 B0500");
         assertEquals("服务内部错误，请稍后重试", resp.getBody().get("message"), "错误信息必须脱敏，不能暴露底层异常详情");
+    }
+
+    @Test
+    void messageNotReadableMapsTo400WithCodeA0400() {
+        // 准备
+        GlobalExceptionHandler handler = new GlobalExceptionHandler();
+
+        // 执行
+        ResponseEntity<Map<String, String>> resp = handler.messageNotReadable(
+                new HttpMessageNotReadableException("JSON parse error: Unexpected end-of-input"));
+
+        // 断言
+        assertEquals(400, resp.getStatusCode().value(), "请求体不可读应返回 HTTP 400");
+        assertEquals("A0400", resp.getBody().get("code"), "错误码应为 A0400");
+        assertEquals("请求体格式错误或缺失", resp.getBody().get("message"));
     }
 }

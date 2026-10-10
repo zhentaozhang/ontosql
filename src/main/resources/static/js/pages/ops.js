@@ -337,8 +337,8 @@ export function mount(root, ctx) {
     } catch (err) {
       if (!err.aborted) {
         ctx.toast(err.message || '操作失败', 'error');
-        if (err.code === 'B0502') {
-          // 数据已提交但热加载失败：刷新列表与历史反映真实库状态
+        if (err.code === 'B0502' || err.code === 'B0504') {
+          // 数据已提交（B0504 且已热加载）：刷新列表与历史反映真实库状态
           await refreshInstances();
           await refreshChanges();
         }

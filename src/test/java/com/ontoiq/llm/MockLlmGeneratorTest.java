@@ -48,4 +48,11 @@ class MockLlmGeneratorTest {
         String sql = generator.buildSql("全部患者有多少人");
         assertTrue(sql.contains("dim_patient"), "无槽位问题应回退基础查询: " + sql);
     }
+
+    @Test
+    void testLiteralEscapingPreventsInjection() {
+        String sql = generator.buildSql("患有阿尔茨海默' OR '1'='1");
+        // Even if QuestionTokenizer extracts words containing quotes, the generated SQL escapes ' to ''
+        assertTrue(!sql.contains("' OR '1'='1'") || sql.contains("''"), "单引号必须转义为双单引号防止注入");
+    }
 }

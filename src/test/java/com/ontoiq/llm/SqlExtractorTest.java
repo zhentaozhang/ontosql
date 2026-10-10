@@ -41,6 +41,30 @@ class SqlExtractorTest {
     }
 
     @Test
+    void testExtractWithSemicolonInsideLiteral() {
+        String content = "SELECT * FROM dim_patient WHERE note = 'hello;world';";
+        String sql = SqlExtractor.extract(content);
+        assertEquals("SELECT * FROM dim_patient WHERE note = 'hello;world'", sql,
+                "字面量内的分号不应导致语句提前截断");
+    }
+
+    @Test
+    void testExtractWithEscapedQuotesAndComments() {
+        String content = "```sql\n-- comment with ; semicolon\nSELECT * FROM dim_patient WHERE note = 'it\\'s;fine';\n```";
+        String sql = SqlExtractor.extract(content);
+        assertEquals("SELECT * FROM dim_patient WHERE note = 'it\\'s;fine'", sql,
+                "注释中的分号不应误判为语句终止，转义单引号内的分号不应导致语句提前截断");
+    }
+
+    @Test
+    void testExtractWithHashComment() {
+        String content = "# 这是注释包含 ; 号\nSELECT * FROM dim_patient # 行尾注释;\nWHERE patient_id = 1;";
+        String sql = SqlExtractor.extract(content);
+        assertEquals("SELECT * FROM dim_patient # 行尾注释;\nWHERE patient_id = 1", sql,
+                "# 注释中的分号不应误切语句");
+    }
+
+    @Test
     void testExtractNoSelectReturnsNull() {
         assertNull(SqlExtractor.extract("抱歉，我无法回答该问题。"), "无 SELECT 时应返回 null");
         assertNull(SqlExtractor.extract(null), "空输入应返回 null");

@@ -107,6 +107,34 @@ class OntologyWriteServiceTest {
     }
 
     @Test
+    void 删除保护实例的同义词被拒绝A0403() {
+        when(jdbc.queryForList(contains("FROM ont_synonym WHERE term"), eq("二甲双胍片")))
+                .thenReturn(List.of(Map.of("id", 3L, "term", "二甲双胍片", "instance_id", 9L)));
+        when(jdbc.queryForObject(contains("FROM ont_instance WHERE id"), eq(String.class), eq(9L)))
+                .thenReturn("D_METFORMIN");
+
+        assertEquals("A0403", assertThrows(OpsRejectException.class,
+                () -> service.removeSynonym("二甲双胍片")).getCode(), "保护实例同义词删除应拒绝");
+        verify(jdbc, never()).update(contains("DELETE FROM ont_synonym"), eq(3L));
+    }
+
+    @Test
+    void 删除普通实例级同义词写入审计() {
+        when(jdbc.queryForList(contains("FROM ont_synonym WHERE term"), eq("新格华止")))
+                .thenReturn(List.of(Map.of("id", 4L, "term", "新格华止", "instance_id", 9L)));
+        when(jdbc.queryForObject(contains("FROM ont_instance WHERE id"), eq(String.class), eq(9L)))
+                .thenReturn("D_NEW");
+        when(jdbc.queryForObject(contains("COALESCE(MAX(changeset_id)"), eq(Long.class))).thenReturn(8L);
+
+        Long changeset = service.removeSynonym("新格华止");
+
+        assertEquals(Long.valueOf(8L), changeset, "变更集编号");
+        verify(jdbc).update(contains("DELETE FROM ont_synonym"), eq(4L));
+        verify(jdbc).update(contains("INSERT INTO ont_change_log"),
+                eq(8L), eq("delete"), eq("synonym"), eq("新格华止"), any(), isNull(), any(), any());
+    }
+
+    @Test
     void 更新不存在的实例A0404() {
         when(jdbc.queryForObject(contains("FROM ont_instance WHERE code"), eq(Long.class), any()))
                 .thenThrow(new EmptyResultDataAccessException(1));

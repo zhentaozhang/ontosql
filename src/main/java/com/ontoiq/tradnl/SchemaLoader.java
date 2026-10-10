@@ -26,6 +26,8 @@ public class SchemaLoader {
     /** 表列元数据缓存（表结构运行期不变） */
     private volatile List<SchemaLinker.SchemaColumn> cachedColumns;
 
+    private final java.util.Map<String, String> tableDdlCache = new java.util.concurrent.ConcurrentHashMap<>();
+
     public SchemaLoader(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
     }
@@ -46,14 +48,38 @@ public class SchemaLoader {
             }
             StringBuilder sb = new StringBuilder(8192);
             for (String table : BUSINESS_TABLES) {
-                String createSql = jdbcTemplate.queryForObject(
-                        "SHOW CREATE TABLE " + table, (rs, rowNum) -> rs.getString(2));
-                sb.append("-- 表 ").append(table).append('\n')
-                  .append(createSql).append(";\n\n");
+                String ddl = tableDdlCache.computeIfAbsent(table, t -> {
+                    String createSql = jdbcTemplate.queryForObject(
+                            "SHOW CREATE TABLE " + t, (rs, rowNum) -> rs.getString(2));
+                    return "-- 表 " + t + '\n' + createSql + ";\n\n";
+                });
+                sb.append(ddl);
             }
             cachedDdl = sb.toString();
             return cachedDdl;
         }
+    }
+
+    /**
+     * 获取指定表的 SHOW CREATE TABLE 语句（用于 Prompt 动态剪枝）。
+     * 若指定表集合为空或无有效业务表，则平滑降级为全量业务表 DDL。
+     */
+    public String loadDdl(java.util.Collection<String> tables) {
+        if (tables == null || tables.isEmpty()) {
+            return loadDdl();
+        }
+        StringBuilder sb = new StringBuilder(4096);
+        for (String table : tables) {
+            if (BUSINESS_TABLES.contains(table)) {
+                String ddl = tableDdlCache.computeIfAbsent(table, t -> {
+                    String createSql = jdbcTemplate.queryForObject(
+                            "SHOW CREATE TABLE " + t, (rs, rowNum) -> rs.getString(2));
+                    return "-- 表 " + t + '\n' + createSql + ";\n\n";
+                });
+                sb.append(ddl);
+            }
+        }
+        return sb.length() > 0 ? sb.toString() : loadDdl();
     }
 
     /** 每张表的列名清单（列名匹配用） */
