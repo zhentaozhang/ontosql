@@ -143,6 +143,28 @@ public class OntologyPipeline {
             }
             stepRelation(trace, plan, rt);
             stepReasoning(trace, plan, rt);
+            boolean hasFilterMention = plan.getMentions().stream().anyMatch(m ->
+                    m.getInstanceCode() != null
+                    || (m.getClassCode() != null && !RelationLinker.ANCHOR_CLASS.equals(m.getClassCode()))
+                    || Mention.TYPE_TIME.equals(m.getType())
+                    || Mention.TYPE_COMPARE.equals(m.getType())
+                    || Mention.TYPE_NUMBER.equals(m.getType())
+            );
+            if (hasFilterMention && plan.getConstraints().isEmpty()) {
+                String errMsg = "问题中包含实体筛选条件，但未能形成有效约束（可能缺少物理数据表或字段映射），已拒绝执行全量统计";
+                result.setError(errMsg);
+                result.setSqlStatus("none");
+                result.setResult(emptyTable());
+                appendRisks(result, plan);
+                long durationNanos = System.nanoTime() - startNano;
+                result.setSteps(trace.getSteps());
+                result.setTotalElapsedMs(Long.valueOf(Math.max(1L, durationNanos / 1_000_000L)));
+                if (metrics != null) {
+                    metrics.recordQueryDuration(ENGINE, "error", durationNanos);
+                    metrics.recordOntologyQuery();
+                }
+                return result;
+            }
             sql = stepPath(trace, plan, result, rt);
             stepVerify(trace, plan, result, sql);
         } catch (RuntimeException e) {

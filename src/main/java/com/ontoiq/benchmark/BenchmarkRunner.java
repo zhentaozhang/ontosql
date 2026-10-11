@@ -8,6 +8,7 @@ import com.ontoiq.support.PipelineResult;
 import com.ontoiq.tradnl.TraditionalPipeline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,6 +16,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
@@ -59,16 +61,30 @@ public class BenchmarkRunner {
 
     private final List<Question> cachedQuestions;
     private final Map<Integer, String> goldenScalarCache = new ConcurrentHashMap<>();
+    private TransactionTemplate transactionTemplate;
 
     public BenchmarkRunner(OntologyPipeline ontologyPipeline, TraditionalPipeline traditionalPipeline,
                            SafeQueryExecutor safeQueryExecutor, JdbcTemplate jdbcTemplate,
                            ObjectMapper objectMapper) {
+        this(ontologyPipeline, traditionalPipeline, safeQueryExecutor, jdbcTemplate, objectMapper, null);
+    }
+
+    @Autowired
+    public BenchmarkRunner(OntologyPipeline ontologyPipeline, TraditionalPipeline traditionalPipeline,
+                           SafeQueryExecutor safeQueryExecutor, JdbcTemplate jdbcTemplate,
+                           ObjectMapper objectMapper,
+                           @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.ontologyPipeline = ontologyPipeline;
         this.traditionalPipeline = traditionalPipeline;
         this.safeQueryExecutor = safeQueryExecutor;
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.transactionTemplate = transactionTemplate;
         this.cachedQuestions = readQuestionsFromClasspath();
+    }
+
+    public void setTransactionTemplate(TransactionTemplate transactionTemplate) {
+        this.transactionTemplate = transactionTemplate;
     }
 
     private List<Question> readQuestionsFromClasspath() {
@@ -238,9 +254,15 @@ public class BenchmarkRunner {
         return Math.round(part * 100.0 / total);
     }
 
-    /** 落库并返回 run_id（事务保证汇总与全部明细原子写入） */
-    @Transactional
+    /** 落库并返回 run_id（通过编程式事务保证汇总与全部明细原子写入，避免同类内部调用失效） */
     public Long persist(Map<String, Object> summary, List<ItemResult> items) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> doPersist(summary, items));
+        }
+        return doPersist(summary, items);
+    }
+
+    private Long doPersist(Map<String, Object> summary, List<ItemResult> items) {
         String runMode = String.valueOf(summary.get("runMode"));
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(connection -> {

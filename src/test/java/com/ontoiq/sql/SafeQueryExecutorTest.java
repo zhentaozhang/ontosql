@@ -290,5 +290,55 @@ class SafeQueryExecutorTest {
                 "包含 MySQL 可执行注释应被拦截");
         assertTrue(ex2.getMessage().contains("可执行注释"));
     }
+
+    @Test
+    void crossSchemaTable_IsRejected() {
+        SafeQueryExecutor executor = executor();
+        // 允许当前所属业务库前缀 ontoiq.dim_patient
+        assertDoesNotThrow(() -> executor.validate("SELECT * FROM ontoiq.dim_patient"),
+                "当前业务库 ontoiq.dim_patient 应当允许访问");
+
+        // 试图跨库读取其他 schema 表必须被坚决拦截，即便表名与业务表相同
+        IllegalArgumentException ex1 = assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT * FROM otherdb.dim_patient"),
+                "跨库 otherdb.dim_patient 必须被拦截");
+        assertTrue(ex1.getMessage().contains("禁止跨数据库/Schema访问"));
+
+        IllegalArgumentException ex2 = assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT * FROM mysql.user"),
+                "跨库 mysql.user 必须被拦截");
+        assertTrue(ex2.getMessage().contains("禁止跨数据库/Schema访问"));
+    }
+
+    @Test
+    void sensitiveFunctionsAndVariables_AreRejected() {
+        SafeQueryExecutor executor = executor();
+        // 拦截系统变量访问 (如 @@version, @@hostname)
+        assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT @@version"),
+                "访问系统变量 @@version 必须被拦截");
+
+        // 拦截耗时/DoS函数 (如 sleep(5), benchmark(...))
+        assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT sleep(5)"),
+                "调用 sleep() 耗时函数必须被拦截");
+        assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT benchmark(1000000, MD5(1))"),
+                "调用 benchmark() 资源耗尽函数必须被拦截");
+
+        // 拦截元数据/用户信息函数 (如 version(), user(), database())
+        assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT version()"),
+                "调用 version() 元数据函数必须被拦截");
+        assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT user()"),
+                "调用 user() 函数必须被拦截");
+
+        // 包含在合法业务表查询中的 sleep 注入同样必须拦截
+        assertThrows(IllegalArgumentException.class,
+                () -> executor.validate("SELECT * FROM dim_patient WHERE sleep(2) = 0"),
+                "WHERE 条件中的 sleep() 必须被拦截");
+    }
 }
+
 

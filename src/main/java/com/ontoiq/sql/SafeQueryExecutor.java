@@ -54,6 +54,11 @@ public class SafeQueryExecutor {
             "\\b(insert|update|delete|drop|create|alter|truncate|grant|revoke|call|lock|unlock|load|handler|merge|rename|set|into|outfile|dumpfile)\\b",
             Pattern.CASE_INSENSITIVE);
 
+    /** 禁止在只读查询中调用的敏感函数（耗时函数、元数据/系统探测函数、锁函数）或系统变量 */
+    private static final Pattern FORBIDDEN_FUNCTIONS_OR_VARS = Pattern.compile(
+            "\\b(sleep|benchmark|get_lock|release_lock|version|user|current_user|session_user|system_user|database|schema)\\s*\\(|@@",
+            Pattern.CASE_INSENSITIVE);
+
     private static final Pattern STRING_LITERAL = Pattern.compile("'([^']|'')*'");
 
     private final DataSource dataSource;
@@ -95,6 +100,10 @@ public class SafeQueryExecutor {
         if (FORBIDDEN.matcher(noStrings).find()) {
             recordInterception("forbidden_keyword");
             throw new IllegalArgumentException("检测到被禁止的关键字，仅允许只读 SELECT 查询");
+        }
+        if (FORBIDDEN_FUNCTIONS_OR_VARS.matcher(noStrings).find()) {
+            recordInterception("forbidden_function_or_var");
+            throw new IllegalArgumentException("SQL 包含被禁止的系统函数或环境变量调用");
         }
         if (noStrings.indexOf(';') >= 0) {
             recordInterception("stacked_queries");
@@ -147,12 +156,18 @@ public class SafeQueryExecutor {
         }
 
         for (String rawTable : tables) {
-            String tableName = rawTable;
+            String tableName = rawTable.replaceAll("[`\"\\[\\]]", "").trim().toLowerCase(Locale.ROOT);
             int dotIdx = tableName.lastIndexOf('.');
             if (dotIdx >= 0) {
-                tableName = tableName.substring(dotIdx + 1);
+                String schemaPart = tableName.substring(0, dotIdx);
+                String tablePart = tableName.substring(dotIdx + 1);
+                // 仅允许当前业务库 schema "ontoiq"，严禁跨库访问 (如 otherdb.dim_patient)
+                if (!"ontoiq".equalsIgnoreCase(schemaPart)) {
+                    recordInterception("cross_schema_table");
+                    throw new IllegalArgumentException("禁止跨数据库/Schema访问: " + rawTable + "，仅允许访问当前业务库");
+                }
+                tableName = tablePart;
             }
-            tableName = tableName.replaceAll("[`\"\\[\\]]", "").trim().toLowerCase(Locale.ROOT);
             if (localCteNames.contains(tableName)) {
                 continue;
             }

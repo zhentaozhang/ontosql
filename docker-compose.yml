@@ -7,10 +7,10 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
       - --default-time-zone=+08:00
     environment:
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
       MYSQL_DATABASE: ontoiq
-      MYSQL_USER: demo
-      MYSQL_PASSWORD: demo
+      MYSQL_USER: ${ONTOIQ_DB_USERNAME:-demo}
+      MYSQL_PASSWORD: ${ONTOIQ_DB_PASSWORD:-demo}
     ports:
       - "127.0.0.1:3306:3306"
     volumes:
@@ -18,7 +18,7 @@ services:
       # 挂载 01~04 初始化脚本，MySQL 首次拉起容器时自动按序号执行
       - ./src/main/resources/db:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "demo", "-pdemo"]
+      test: ["CMD", "sh", "-c", "mysqladmin ping -h 127.0.0.1 -u $${ONTOIQ_DB_USERNAME:-demo} -p$${ONTOIQ_DB_PASSWORD:-demo}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -42,6 +42,7 @@ services:
       ONTOIQ_DB_PORT: 3306
       ONTOIQ_DB_USERNAME: ${ONTOIQ_DB_USERNAME:-demo}
       ONTOIQ_DB_PASSWORD: ${ONTOIQ_DB_PASSWORD:-demo}
+      ONTOIQ_DB_USE_SSL: ${ONTOIQ_DB_USE_SSL:-false}
       ONTOIQ_ADMIN_USERNAME: ${ONTOIQ_ADMIN_USERNAME:-admin}
       # 生产环境部署必须通过 .env 或环境变量注入强密码，禁止沿用默认凭据
       ONTOIQ_ADMIN_PASSWORD: ${ONTOIQ_ADMIN_PASSWORD:?请在部署前通过环境变量或 .env 设置 ONTOIQ_ADMIN_PASSWORD}

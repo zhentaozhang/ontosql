@@ -6,7 +6,7 @@ spring:
   config:
     import: "optional:file:./local.yml"
   datasource:
-    url: ${SPRING_DATASOURCE_URL:${ONTOIQ_DB_URL:jdbc:mysql://${ONTOIQ_DB_HOST:127.0.0.1}:${ONTOIQ_DB_PORT:3306}/ontoiq?useUnicode=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true}}
+    url: ${SPRING_DATASOURCE_URL:${ONTOIQ_DB_URL:jdbc:mysql://${ONTOIQ_DB_HOST:127.0.0.1}:${ONTOIQ_DB_PORT:3306}/ontoiq?useUnicode=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai&useSSL=${ONTOIQ_DB_USE_SSL:false}&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true}}
     # 运行账号安全规约：本地演示凭据放 local.yml（已 gitignore），生产经环境变量注入。
     # 业务数据表 (dim_*, fact_*) 仅需 SELECT 权限；系统表 (ont_*, benchmark_*, llm_cache) 需 SELECT/INSERT/UPDATE/DELETE。
     # 结构迁移需 DDL 权限（若要在生产环境实现权限隔离，可关闭 ontoiq.migration.enabled 并使用独立 DBA 账号外部执行迁移）。
@@ -60,3 +60,6 @@ ontoiq:
     enabled: ${ONTOIQ_MIGRATION_ENABLED:true}
     baseline-on-existing: true
     baseline-version: "1.3"
+    url: ${ONTOIQ_MIGRATION_URL:}
+    username: ${ONTOIQ_MIGRATION_USERNAME:}
+    password: ${ONTOIQ_MIGRATION_PASSWORD:}

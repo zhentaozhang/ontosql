@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
 
-    <!-- 生产 JSON 日志消息转义：双引号/反斜杠/控制字符（含换行）转义，保证单行合法 JSON -->
+    <!-- 生产 JSON 日志消息与异常转义：保证单行合法 JSON，避免折行异常破坏日志解析 -->
     <conversionRule conversionWord="jsonmsg"
-                    converterClass="com.ontoiq.support.JsonMessageConverter"/>
+                    class="com.ontoiq.support.JsonMessageConverter"/>
+    <conversionRule conversionWord="jsonstack"
+                    class="com.ontoiq.support.JsonStackTraceConverter"/>
 
     <!-- 开发与默认环境：彩色控制台易读排版 -->
     <springProfile name="!prod">
@@ -22,7 +24,7 @@
     <springProfile name="prod">
         <appender name="JSON_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
             <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
-                <pattern>{"timestamp":"%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX}","level":"%level","thread":"%thread","logger":"%logger","traceId":"%X{traceId:-}","message":"%jsonmsg"}%n</pattern>
+                <pattern>{"timestamp":"%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX}","level":"%level","thread":"%thread","logger":"%logger","traceId":"%X{traceId:-}","message":"%jsonmsg","stackTrace":"%jsonstack"}%nopex%n</pattern>
                 <charset>UTF-8</charset>
             </encoder>
         </appender>

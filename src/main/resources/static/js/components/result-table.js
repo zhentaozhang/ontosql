@@ -108,7 +108,7 @@ export function renderResult(result, options) {
     if (data.truncated) {
         wrap.appendChild(el('div', {class: 'truncated-note'}, [
             el('span', {class: 'truncated-ic', html: icon('triangle-alert', 13)}),
-            el('span', {text: '结果已截断，仅展示部分行；行数以上方统计为准'})
+            el('span', {text: '已展示前 500 行明细（总量超限）；行数以上方统计为准'})
         ]));
     }
     return wrap;

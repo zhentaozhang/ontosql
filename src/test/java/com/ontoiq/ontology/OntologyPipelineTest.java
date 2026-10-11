@@ -147,4 +147,32 @@ class OntologyPipelineTest {
         // 验证 executor 从未被调用
         org.mockito.Mockito.verifyNoInteractions(executor);
     }
+
+    @Test
+    void unmappedEntityFilter_isRejectedWithoutFullCount() {
+        // 模拟通过运维新增了一个无物理表映射的实例
+        OntologyModel model = OntologyFixtures.fullModel();
+        model.addInstance("D_UNMAPPED_DRUG", "CLS_DRUG", "未映射新药", "无映射测试");
+        model.addSynonym("新特药X", "D_UNMAPPED_DRUG", null);
+        // 注意：不添加任何 mapping
+
+        OntologyRepository repository = mock(OntologyRepository.class);
+        when(repository.getModel()).thenReturn(model);
+        SafeQueryExecutor executor = mock(SafeQueryExecutor.class);
+        OntologyPipeline pipeline = new OntologyPipeline(repository, executor);
+
+        // 询问包含该未映射实体的筛选问题
+        PipelineResult result = pipeline.answer("使用新特药X治疗的患者有多少人？");
+
+        // 验证：绝不退化为全量患者计数，而是明确拒绝执行
+        assertEquals("none", result.getSqlStatus(), "未映射实体的筛选问题 sqlStatus 必须为 none");
+        assertNull(result.getSql(), "未映射实体的筛选问题绝不能生成全量计数 SQL");
+        assertNotNull(result.getError(), "必须返回有效错误信息");
+        assertTrue(result.getError().contains("未能形成有效约束"), "应提示未能形成有效约束/缺少映射");
+        assertNotNull(result.getResult(), "必须返回安全空表");
+        assertEquals(0, result.getResult().getRowCount());
+        // 验证执行器完全未被调用
+        org.mockito.Mockito.verifyNoInteractions(executor);
+    }
 }
+

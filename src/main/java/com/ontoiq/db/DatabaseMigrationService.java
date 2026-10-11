@@ -49,6 +49,18 @@ public class DatabaseMigrationService implements ApplicationRunner {
     @Value("${ontoiq.migration.baseline-version:1.3}")
     private String baselineVersion = "1.3";
 
+    @Value("${ontoiq.migration.url:}")
+    private String migrationUrl;
+
+    @Value("${ontoiq.migration.username:}")
+    private String migrationUsername;
+
+    @Value("${ontoiq.migration.password:}")
+    private String migrationPassword;
+
+    private DataSource migrationDataSource;
+    private JdbcTemplate migrationJdbcTemplate;
+
     public DatabaseMigrationService(DataSource dataSource, JdbcTemplate jdbcTemplate) {
         this.dataSource = dataSource;
         this.jdbcTemplate = jdbcTemplate;
@@ -62,13 +74,51 @@ public class DatabaseMigrationService implements ApplicationRunner {
         this.baselineVersion = baselineVersion;
     }
 
+    public void setMigrationDataSource(DataSource migrationDataSource) {
+        this.migrationDataSource = migrationDataSource;
+        this.migrationJdbcTemplate = migrationDataSource != null ? new JdbcTemplate(migrationDataSource) : null;
+    }
+
+    public synchronized DataSource getEffectiveDataSource() {
+        if (this.migrationDataSource != null) {
+            return this.migrationDataSource;
+        }
+        if (migrationUrl != null && !migrationUrl.trim().isEmpty()) {
+            com.zaxxer.hikari.HikariDataSource ds = new com.zaxxer.hikari.HikariDataSource();
+            ds.setJdbcUrl(migrationUrl.trim());
+            if (migrationUsername != null && !migrationUsername.trim().isEmpty()) {
+                ds.setUsername(migrationUsername.trim());
+            }
+            if (migrationPassword != null && !migrationPassword.trim().isEmpty()) {
+                ds.setPassword(migrationPassword.trim());
+            }
+            ds.setPoolName("OntoIQ-Migration-Pool");
+            ds.setMaximumPoolSize(2);
+            this.migrationDataSource = ds;
+            this.migrationJdbcTemplate = new JdbcTemplate(ds);
+            return ds;
+        }
+        return this.dataSource;
+    }
+
+    public synchronized JdbcTemplate getEffectiveJdbcTemplate() {
+        if (this.migrationJdbcTemplate != null) {
+            return this.migrationJdbcTemplate;
+        }
+        if (migrationUrl != null && !migrationUrl.trim().isEmpty()) {
+            getEffectiveDataSource();
+            return this.migrationJdbcTemplate;
+        }
+        return this.jdbcTemplate;
+    }
+
     @Override
     public void run(ApplicationArguments args) {
         if (!migrationEnabled) {
             log.info("数据库自动化迁移已根据配置跳过 (ontoiq.migration.enabled=false)");
             return;
         }
-        try (Connection conn = dataSource.getConnection()) {
+        try (Connection conn = getEffectiveDataSource().getConnection()) {
             migrate();
         } catch (SQLException e) {
             log.warn("无法连接数据库，跳过启动期数据库迁移: {}", e.getMessage());
@@ -113,7 +163,7 @@ public class DatabaseMigrationService implements ApplicationRunner {
     }
 
     private void initHistoryTable() {
-        jdbcTemplate.execute("""
+        getEffectiveJdbcTemplate().execute("""
             CREATE TABLE IF NOT EXISTS schema_version_history (
                 installed_rank INT NOT NULL,
                 version VARCHAR(50) NOT NULL,
@@ -131,7 +181,7 @@ public class DatabaseMigrationService implements ApplicationRunner {
     }
 
     private String findAppliedChecksum(String version) {
-        List<String> list = jdbcTemplate.query(
+        List<String> list = getEffectiveJdbcTemplate().query(
                 "SELECT checksum FROM schema_version_history WHERE version = ?",
                 (rs, rowNum) -> rs.getString("checksum"),
                 version);
@@ -139,7 +189,7 @@ public class DatabaseMigrationService implements ApplicationRunner {
     }
 
     private void recordMigration(int rank, MigrationScript script, int executionTime) {
-        jdbcTemplate.update("""
+        getEffectiveJdbcTemplate().update("""
             INSERT INTO schema_version_history
             (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)
             VALUES (?, ?, ?, 'SQL', ?, ?, 'ontoiq-migrator', ?, 1)
@@ -151,7 +201,7 @@ public class DatabaseMigrationService implements ApplicationRunner {
             return;
         }
         try {
-            Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM schema_version_history", Integer.class);
+            Integer count = getEffectiveJdbcTemplate().queryForObject("SELECT COUNT(*) FROM schema_version_history", Integer.class);
             if (count != null && count > 0) {
                 return;
             }
@@ -178,14 +228,15 @@ public class DatabaseMigrationService implements ApplicationRunner {
     }
 
     protected boolean checkExistingDatabaseTables() {
-        try (Connection conn = dataSource.getConnection()) {
+        try (Connection conn = getEffectiveDataSource().getConnection()) {
             DatabaseMetaData meta = conn.getMetaData();
             String catalog = conn.getCatalog();
             String schema = conn.getSchema();
-            String[] targetTables = {"ont_class", "dim_patient", "ONT_CLASS", "DIM_PATIENT"};
-            for (String table : targetTables) {
-                try (ResultSet rs = meta.getTables(catalog, schema, table, new String[]{"TABLE"})) {
-                    if (rs.next()) {
+            try (ResultSet rs = meta.getTables(catalog, schema, "%", new String[]{"TABLE"})) {
+                while (rs.next()) {
+                    String tableName = rs.getString("TABLE_NAME");
+                    if (tableName != null && !tableName.equalsIgnoreCase("schema_version_history")) {
+                        log.info("检测到既有用户数据表: {}", tableName);
                         return true;
                     }
                 }
@@ -198,7 +249,7 @@ public class DatabaseMigrationService implements ApplicationRunner {
     }
 
     private void recordBaseline(int rank, MigrationScript script) {
-        jdbcTemplate.update("""
+        getEffectiveJdbcTemplate().update("""
             INSERT INTO schema_version_history
             (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)
             VALUES (?, ?, ?, 'BASELINE', ?, ?, 'ontoiq-baseline', 0, 1)
@@ -211,7 +262,7 @@ public class DatabaseMigrationService implements ApplicationRunner {
         populator.setContinueOnError(false);
         populator.setIgnoreFailedDrops(true);
         populator.addScript(resource);
-        populator.execute(dataSource);
+        populator.execute(getEffectiveDataSource());
     }
 
     private List<MigrationScript> discoverScripts() {
